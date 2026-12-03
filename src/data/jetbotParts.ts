@@ -21,6 +21,9 @@ const PHOTO_5 = '/assets/aistudio/1793244628559_7934224854875087571_793422485487
 const PHOTO_6 = '/assets/aistudio/1793244628590_7934224854875087571_7934224854875087571_a832d2c57251180c53fc038304119dc6_6f56ca08.jpg';
 const PHOTO_7 = '/assets/aistudio/1793244628619_7934224854875087571_7934224854875087571_3627f593a484c018f5d2b453b0f88dfe_41a67cb8.jpg';
 
+export const KIT_PARTS_DIAGRAM_URL =
+  '/assets/aistudio/1794887479264_43132710148482215_g8908539602773141407_e4edc000f1a3c8f5a7bba6ffa805b6cf_d53aea72.jpg';
+
 export const JETBOT_PARTS: JetBotPart[] = [
   {
     id: 'rplidar',
@@ -38,8 +41,8 @@ export const JETBOT_PARTS: JetBotPart[] = [
     ],
     explodedOffset: [0, 2.25, 0],
     cameraFocusOffset: [0, 0.6, 2.8],
-    imageUrl: PHOTO_6,
-    imagePosition: '50% 48%',
+    imageUrl: '/assets/parts/rplidar.jpg',
+    imagePosition: '50% 50%',
     photoGalleryIndex: 5,
   },
   {
@@ -58,8 +61,8 @@ export const JETBOT_PARTS: JetBotPart[] = [
     ],
     explodedOffset: [0, 1.55, -0.1],
     cameraFocusOffset: [0, 0.5, 2.6],
-    imageUrl: PHOTO_3,
-    imagePosition: '48% 48%',
+    imageUrl: '/assets/parts/heatsink_fan.jpg',
+    imagePosition: '50% 50%',
     photoGalleryIndex: 2,
   },
   {
@@ -78,8 +81,8 @@ export const JETBOT_PARTS: JetBotPart[] = [
     ],
     explodedOffset: [0, 0.9, 0.05],
     cameraFocusOffset: [0, 0.55, 2.8],
-    imageUrl: PHOTO_5,
-    imagePosition: '52% 48%',
+    imageUrl: '/assets/parts/sbc_jetson.jpg',
+    imagePosition: '50% 50%',
     photoGalleryIndex: 4,
   },
   {
@@ -98,8 +101,8 @@ export const JETBOT_PARTS: JetBotPart[] = [
     ],
     explodedOffset: [0, 0.35, -1.65],
     cameraFocusOffset: [0, 0.4, 2.5],
-    imageUrl: PHOTO_4,
-    imagePosition: '50% 48%',
+    imageUrl: '/assets/parts/camera_csi.jpg',
+    imagePosition: '50% 50%',
     photoGalleryIndex: 3,
   },
   {
@@ -118,8 +121,8 @@ export const JETBOT_PARTS: JetBotPart[] = [
     ],
     explodedOffset: [1.25, 0.5, -0.35],
     cameraFocusOffset: [0, 0.45, 2.4],
-    imageUrl: PHOTO_2,
-    imagePosition: '50% 66%',
+    imageUrl: '/assets/parts/oled_power.jpg',
+    imagePosition: '50% 50%',
     photoGalleryIndex: 1,
   },
   {
@@ -138,8 +141,8 @@ export const JETBOT_PARTS: JetBotPart[] = [
     ],
     explodedOffset: [0, 0.32, 0],
     cameraFocusOffset: [0, 0.5, 2.7],
-    imageUrl: PHOTO_2,
-    imagePosition: '50% 62%',
+    imageUrl: '/assets/parts/power_driver_pcb.jpg',
+    imagePosition: '50% 50%',
     photoGalleryIndex: 1,
   },
   {
@@ -158,8 +161,8 @@ export const JETBOT_PARTS: JetBotPart[] = [
     ],
     explodedOffset: [-1.25, -0.2, 0.25],
     cameraFocusOffset: [0, 0.45, 2.5],
-    imageUrl: PHOTO_7,
-    imagePosition: '50% 52%',
+    imageUrl: '/assets/parts/battery_pack.jpg',
+    imagePosition: '50% 50%',
     photoGalleryIndex: 6,
   },
   {
@@ -178,8 +181,8 @@ export const JETBOT_PARTS: JetBotPart[] = [
     ],
     explodedOffset: [0, 0, 0],
     cameraFocusOffset: [0, 0.7, 3.1],
-    imageUrl: PHOTO_6,
-    imagePosition: '50% 55%',
+    imageUrl: '/assets/parts/green_chassis.jpg',
+    imagePosition: '50% 50%',
     photoGalleryIndex: 5,
   },
   {
@@ -198,8 +201,8 @@ export const JETBOT_PARTS: JetBotPart[] = [
     ],
     explodedOffset: [0, -0.68, 0.1],
     cameraFocusOffset: [0, 0.35, 2.8],
-    imageUrl: PHOTO_7,
-    imagePosition: '50% 65%',
+    imageUrl: '/assets/parts/dc_gearmotors.jpg',
+    imagePosition: '50% 50%',
     photoGalleryIndex: 6,
   },
   {
@@ -218,8 +221,8 @@ export const JETBOT_PARTS: JetBotPart[] = [
     ],
     explodedOffset: [1.65, 0, 0],
     cameraFocusOffset: [0, 0.55, 3.6],
-    imageUrl: PHOTO_3,
-    imagePosition: '46% 74%',
+    imageUrl: '/assets/parts/wheels_tires.jpg',
+    imagePosition: '50% 50%',
     photoGalleryIndex: 2,
   },
   {
@@ -238,8 +241,8 @@ export const JETBOT_PARTS: JetBotPart[] = [
     ],
     explodedOffset: [0, -0.95, 0],
     cameraFocusOffset: [0, 0.3, 3.2],
-    imageUrl: PHOTO_4,
-    imagePosition: '52% 76%',
+    imageUrl: '/assets/parts/dual_casters.jpg',
+    imagePosition: '50% 50%',
     photoGalleryIndex: 3,
   },
   {
@@ -258,8 +261,8 @@ export const JETBOT_PARTS: JetBotPart[] = [
     ],
     explodedOffset: [0, 0.75, 1.45],
     cameraFocusOffset: [0, 0.5, 3.0],
-    imageUrl: PHOTO_1,
-    imagePosition: '50% 52%',
+    imageUrl: '/assets/parts/antennas_sma.jpg',
+    imagePosition: '50% 50%',
     photoGalleryIndex: 0,
   },
 ];

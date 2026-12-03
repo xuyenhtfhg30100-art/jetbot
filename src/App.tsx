@@ -4,7 +4,7 @@
  */
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { GameEngine } from './three/GameEngine';
+import { GameEngine, CameraMode, AutopilotMode } from './three/GameEngine';
 import { GameState, RoverStats, TechSector } from './types/game';
 import { TitleScreen } from './components/TitleScreen';
 import { GameHUD } from './components/GameHUD';
@@ -14,15 +14,21 @@ import { PauseModal, GameOverModal, VictoryModal } from './components/GameModals
 import { JetBotExplodedModal } from './components/JetBotExplodedModal';
 import { SettingsModal } from './components/SettingsModal';
 import { RobotCodeModal } from './components/RobotCodeModal';
+import { MiniCameraOverlay } from './components/MiniCameraOverlay';
 import { soundManager } from './audio/SoundEffects';
 import { JETBOT_PARTS } from './data/jetbotParts';
+import { MissionProgressState } from './data/missionCourse';
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<GameEngine | null>(null);
 
   const [gameState, setGameState] = useState<GameState>('title');
-  const [cameraMode, setCameraMode] = useState<'chase' | 'fpv' | 'underside' | 'inspect'>('chase');
+  const [cameraMode, setCameraMode] = useState<CameraMode>('chase');
+  const [autopilotMode, setAutopilotMode] = useState<AutopilotMode>('off');
+  const [autopilotNotice, setAutopilotNotice] = useState<string | null>(null);
+  const [autopilotSpeedPhase, setAutopilotSpeedPhase] = useState<string | null>(null);
+  const [autoSpamXp, setAutoSpamXp] = useState(false);
   const [isExploded, setIsExploded] = useState(false);
   const [explodedPartId, setExplodedPartId] = useState<string | null>(null);
   const [explodeDistance, setExplodeDistance] = useState(1.0);
@@ -32,6 +38,13 @@ export default function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isCodeOpen, setIsCodeOpen] = useState(false);
   const [isScriptRunning, setIsScriptRunning] = useState(false);
+  const [isRadarVisible, setIsRadarVisible] = useState(true);
+  const [missionProgress, setMissionProgress] = useState<MissionProgressState>({
+    activeStageIndex: 0,
+    completed: false,
+    isMissionAutopilot: false,
+    elapsedSec: 0,
+  });
   const [stats, setStats] = useState<RoverStats>({
     speed: 0,
     maxSpeed: 38,
@@ -44,6 +57,10 @@ export default function App() {
     totalCores: 28,
     monolithsScanned: 0,
     totalMonoliths: 4,
+    xp: 0,
+    xpToNext: 100,
+    level: 1,
+    xpOrbsActive: 0,
     upgrades: {
       boostEfficiency: 1,
       shieldHardening: 1,
@@ -93,6 +110,24 @@ export default function App() {
       onHoverPartChange: (partId, x, y) => {
         setHoveredPart(partId ? { id: partId, x, y } : null);
       },
+      onCameraModeChange: (mode) => {
+        setCameraMode(mode);
+      },
+      onAutopilotModeChange: (mode) => {
+        setAutopilotMode(mode);
+      },
+      onAutopilotNoticeChange: (notice) => {
+        setAutopilotNotice(notice);
+      },
+      onAutopilotSpeedStateChange: (phase) => {
+        setAutopilotSpeedPhase(phase);
+      },
+      onAutoSpamXpChange: (active) => {
+        setAutoSpamXp(active);
+      },
+      onMissionProgressChange: (progress) => {
+        setMissionProgress(progress);
+      },
       onToggleSettings: () => {
         setIsSettingsOpen((prev) => !prev);
       },
@@ -138,6 +173,50 @@ export default function App() {
       const newMode = engineRef.current.toggleCameraMode();
       setCameraMode(newMode);
     }
+  }, []);
+
+  const handleSelectCamera = useCallback((mode: CameraMode) => {
+    if (engineRef.current) {
+      const newMode = engineRef.current.setCameraMode(mode);
+      setCameraMode(newMode);
+    }
+  }, []);
+
+  const handleToggleAutopilot = useCallback(() => {
+    if (engineRef.current) {
+      const next = engineRef.current.toggleAutopilot();
+      setAutopilotMode(next);
+    }
+  }, []);
+
+  const handleSelectAutopilotMode = useCallback((mode: AutopilotMode) => {
+    if (engineRef.current) {
+      const next = engineRef.current.setAutopilotMode(mode);
+      setAutopilotMode(next);
+    }
+  }, []);
+
+  const handleStartMission = useCallback(() => {
+    engineRef.current?.startMissionAutopilot();
+  }, []);
+
+  const handleResetMission = useCallback(() => {
+    if (engineRef.current) {
+      engineRef.current.setAutopilotMode('off');
+      engineRef.current.resetMission(true);
+    }
+  }, []);
+
+  const handleSpawnXpOrbs = useCallback((count: number, mode: 'around' | 'arena') => {
+    engineRef.current?.spawnXpOrbs(count, mode);
+  }, []);
+
+  const handleToggleAutoSpamXp = useCallback(() => {
+    engineRef.current?.toggleAutoSpamXp();
+  }, []);
+
+  const handleClearXpOrbs = useCallback(() => {
+    engineRef.current?.clearXpOrbs();
   }, []);
 
   const handleOpenTerminal = useCallback(() => {
@@ -196,6 +275,11 @@ export default function App() {
   const handleOpenCodeFromTitle = useCallback(() => {
     handleStartGame();
     setIsCodeOpen(true);
+  }, [handleStartGame]);
+
+  const handleStartAutopilotFromTitle = useCallback(() => {
+    handleStartGame();
+    engineRef.current?.setAutopilotMode('collect');
   }, [handleStartGame]);
 
   const handleToggleCode = useCallback(() => {
@@ -257,6 +341,7 @@ export default function App() {
           onToggleExploded={handleToggleExploded}
           onOpenSettings={() => setIsSettingsOpen(true)}
           onOpenCode={handleOpenCodeFromTitle}
+          onStartAutopilot={handleStartAutopilotFromTitle}
         />
       )}
 
@@ -268,7 +353,20 @@ export default function App() {
           onTriggerScan={handleTriggerScan}
           onOpenTerminal={handleOpenTerminal}
           onToggleCamera={handleToggleCamera}
+          onSelectCamera={handleSelectCamera}
           cameraMode={cameraMode}
+          autopilotMode={autopilotMode}
+          autopilotNotice={autopilotNotice}
+          autopilotSpeedPhase={autopilotSpeedPhase}
+          onToggleAutopilot={handleToggleAutopilot}
+          onSelectAutopilotMode={handleSelectAutopilotMode}
+          missionProgress={missionProgress}
+          onStartMission={handleStartMission}
+          onResetMission={handleResetMission}
+          autoSpamXp={autoSpamXp}
+          onSpawnXpOrbs={handleSpawnXpOrbs}
+          onToggleAutoSpamXp={handleToggleAutoSpamXp}
+          onClearXpOrbs={handleClearXpOrbs}
           onOpenSpecs={handleOpenSpecs}
           isMuted={isMuted}
           onToggleMute={handleToggleMute}
@@ -278,6 +376,7 @@ export default function App() {
           isCodeOpen={isCodeOpen}
           isScriptRunning={isScriptRunning}
           onToggleCode={handleToggleCode}
+          onRadarVisibilityChange={setIsRadarVisible}
         />
       )}
 
@@ -363,9 +462,25 @@ export default function App() {
       <RobotCodeModal
         isOpen={isCodeOpen && !isExploded}
         engine={engineRef.current}
+        stats={stats}
+        shouldStop={isExploded || gameState === 'gameover'}
         onClose={() => setIsCodeOpen(false)}
         onEnsurePlaying={handleEnsurePlayingForCode}
         onRunningChange={setIsScriptRunning}
+      />
+
+      {/* Mini Live Camera in Left Corner */}
+      <MiniCameraOverlay
+        engine={engineRef.current}
+        visible={
+          (gameState === 'playing' || gameState === 'title') &&
+          !isExploded &&
+          !isSpecsOpen &&
+          !isDossierOpen &&
+          !isSettingsOpen
+        }
+        hasBottomRadar={gameState === 'playing' && isRadarVisible}
+        isCodeOpen={isCodeOpen}
       />
 
       {/* System Settings & Customization Modal */}

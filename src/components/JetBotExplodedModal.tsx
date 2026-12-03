@@ -225,23 +225,28 @@ export const JetBotExplodedModal: React.FC<JetBotExplodedModalProps> = ({
       </div>
 
       {/* Minimalist Right Part List */}
-      <div className="self-end pointer-events-auto my-auto hidden md:flex flex-col gap-0.5 bg-slate-950/55 backdrop-blur-md border border-white/10 rounded-xl p-1.5 max-h-[52vh] overflow-y-auto">
+      <div className="self-end pointer-events-auto my-auto hidden md:flex flex-col gap-1 bg-slate-950/60 backdrop-blur-md border border-white/10 rounded-xl p-1.5 max-h-[58vh] overflow-y-auto">
         {JETBOT_PARTS.map((part, idx) => {
           const isActive = part.id === currentPart.id;
           return (
             <button
               key={part.id}
               onClick={() => onSelectPart(part.id)}
-              className={`w-full text-left px-2.5 py-1 rounded-lg text-[11px] flex items-center gap-2 transition-colors ${
+              className={`w-full text-left px-2 py-1 rounded-lg text-[11px] flex items-center gap-2 transition-colors ${
                 isActive
                   ? 'bg-white/15 text-white font-medium'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
               }`}
             >
-              <span className={`text-[10px] tabular-nums ${isActive ? 'text-emerald-400' : 'text-slate-500'}`}>
+              <img
+                src={part.imageUrl}
+                alt={part.shortName}
+                className="w-6 h-6 rounded bg-white p-0.5 object-contain shrink-0 border border-white/15"
+              />
+              <span className={`text-[10px] tabular-nums shrink-0 ${isActive ? 'text-emerald-400' : 'text-slate-500'}`}>
                 {String(idx + 1).padStart(2, '0')}
               </span>
-              <span className="truncate max-w-[130px]">{part.shortName}</span>
+              <span className="truncate max-w-[128px]">{part.shortName}</span>
             </button>
           );
         })}
@@ -394,14 +399,14 @@ export const JetBotExplodedModal: React.FC<JetBotExplodedModalProps> = ({
             {/* Real Part Photo Thumbnail (Click to enlarge) */}
             <button
               onClick={() => setIsPhotoZoomed(true)}
-              className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-lg overflow-hidden border border-white/15 bg-black group"
-              title="Bấm để phóng to ảnh thực tế"
+              className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-lg overflow-hidden border border-white/20 bg-white group"
+              title="Bấm để phóng to ảnh bộ phận"
             >
               <img
                 src={currentPart.imageUrl}
                 alt={currentPart.name}
                 style={{ objectPosition: currentPart.imagePosition }}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                className="w-full h-full object-contain p-1 group-hover:scale-105 transition-transform duration-200"
               />
               <div className="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/35 transition-colors flex items-center justify-center">
                 <ZoomIn className="w-4 h-4 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
@@ -471,11 +476,11 @@ export const JetBotExplodedModal: React.FC<JetBotExplodedModalProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="bg-black flex items-center justify-center max-h-[70vh]">
+            <div className="bg-white p-4 flex items-center justify-center max-h-[70vh]">
               <img
                 src={currentPart.imageUrl}
                 alt={currentPart.name}
-                className="max-h-[70vh] w-auto object-contain"
+                className="max-h-[64vh] w-auto object-contain rounded-lg"
               />
             </div>
           </div>

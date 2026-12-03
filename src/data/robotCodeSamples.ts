@@ -17,7 +17,7 @@ for (let i = 1; i <= 4; i++) {
   log('Cạnh số ' + i + ': Tiến thẳng 8m');
   await robot.moveDistance(8, 0.65);
 
-  log('Rẽ trái 90 độ');
+  log('Rẽ trái 90°');
   await robot.turnAngle(90, 0.65);
 }
 
@@ -45,21 +45,26 @@ log('Đã hoàn tất đường chạy số 8.');`,
   {
     id: 'patrol',
     label: 'Thăm 4 trụ',
-    description: 'Tự động dẫn đường lần lượt tới các trụ công nghệ và quét LIDAR.',
-    code: `// Tự động tiến tới trụ Agentic AI phía trước (-Z)
-log('Di chuyển về phía trụ Agentic AI...');
-await robot.moveDistance(28, 0.85);
-robot.scan();
-await sleep(0.8);
+    description: 'Tự động dẫn đường tới 4 trụ công nghệ (né bẫy giữa sân) và quét LIDAR.',
+    code: `// Tự động dẫn đường tới 4 trụ công nghệ bằng goTo(x, z)
+const waypoints = [
+  { name: 'Agentic AI', x: 10, z: -42 },
+  { name: 'Quantum', x: 52, z: 0 },
+  { name: 'Robotics', x: 0, z: 52 },
+  { name: 'Fusion', x: -52, z: 0 },
+];
 
-// Rẽ phải và tiến tới khu vực Quantum (+X)
-log('Chuyển hướng sang hướng Đông...');
-await robot.turnAngle(-90, 0.7);
-await robot.moveDistance(25, 0.8);
-robot.scan();
+for (const wp of waypoints) {
+  log('Đang đi tới trụ ' + wp.name + '...');
+  await robot.goTo(wp.x, wp.z, 0.8);
+  robot.scan();
+  await sleep(0.7);
+}
 
+log('Quay về tâm sân (0, 0)...');
+await robot.goTo(0, 0, 0.75);
 robot.stop();
-log('Đã hoàn tất tuyến tuần tra!');`,
+log('Hoàn tất tuần tra cả 4 trụ!');`,
   },
   {
     id: 'radar_guard',
@@ -86,5 +91,36 @@ while (Date.now() - start < 12000) {
 
 robot.stop();
 log('Kết thúc phiên tự lái.');`,
+  },
+  {
+    id: 'mission_5_zones',
+    label: 'Nhiệm vụ 5 khu',
+    description: 'Chạy qua 5 khu vực: Start → Navigation → Obstacle Zone → Mission Point → Finish.',
+    code: `// Lộ trình tự hành qua 5 khu vực nhiệm vụ
+log('🟢 START: Khởi hành từ bãi đỗ (0, 0)...');
+await robot.goTo(0, -10, 0.75);
+
+log('🔵 NAVIGATION: Di chuyển bám tuyến đường dẫn...');
+await robot.goTo(16, -46, 0.8);
+await robot.goTo(38, -54, 0.8);
+await robot.goTo(72, -26, 0.75);
+
+log('🔴 OBSTACLE ZONE: Luồn lách né các khối vuông đỏ...');
+await robot.goTo(79, -18, 0.65);
+await robot.goTo(72, -6, 0.65);
+await robot.goTo(82, 4, 0.65);
+await robot.goTo(73, 15, 0.65);
+await robot.goTo(72, 30, 0.7);
+
+log('🟡 MISSION POINT: Tiến tới điểm nhiệm vụ & quét LIDAR...');
+await robot.goTo(36, 62, 0.75);
+robot.scan();
+await sleep(1.0);
+
+log('🟢 FINISH: Quay về điểm xuất phát (0, 0)...');
+await robot.goTo(0, 42, 0.8);
+await robot.goTo(0, 0, 0.75);
+robot.stop();
+log('✅ Hoàn thành toàn bộ 5 khu vực!');`,
   },
 ];

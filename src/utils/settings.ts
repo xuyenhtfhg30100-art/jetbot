@@ -3,7 +3,12 @@
  * Persists graphics, sound, and control preferences in localStorage.
  */
 
+import { MapId } from '../data/maps';
+
 export interface AppSettings {
+  // Environment Map
+  mapId: MapId;
+
   // Graphics
   graphicsQuality: 'high' | 'medium' | 'low';
   shadows: boolean;
@@ -19,14 +24,21 @@ export interface AppSettings {
   speechRate: number; // 0.8 - 1.3
 
   // Controls & Camera
+  speedMultiplier: number; // 0.3 - 2.0
   orbitSensitivity: number; // 0.5 - 2.0
   invertY: boolean;
   autoTurntable: boolean;
+  topDownHeight: number; // 12 - 50 meters
+  topDownFollowHeading: boolean;
+  fpvFov: number; // 55 - 95 degrees
+  fpvPitch: number; // -0.25 to +0.20 radians-ish look offset
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  mapId: 'moon',
+
   graphicsQuality: 'high',
-  shadows: true,
+  shadows: false,
   ambientParticles: true,
   lidarScanRing: true,
   headlights: true,
@@ -37,12 +49,18 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sfxVolume: 85,
   speechRate: 1.0,
 
+  speedMultiplier: 1.0,
   orbitSensitivity: 1.0,
   invertY: false,
   autoTurntable: true,
+  topDownHeight: 24,
+  topDownFollowHeading: false,
+  fpvFov: 72,
+  fpvPitch: 0,
 };
 
 const STORAGE_KEY = 'jetbot_nexus_settings_v1';
+const SHADOWS_MIGRATION_KEY = 'jetbot_shadows_default_off_v1';
 
 class SettingsManager {
   private current: AppSettings;
@@ -56,9 +74,21 @@ class SettingsManager {
     if (typeof window === 'undefined') return { ...DEFAULT_SETTINGS };
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        return { ...DEFAULT_SETTINGS, ...JSON.parse(stored) };
+      const parsed = stored ? { ...DEFAULT_SETTINGS, ...JSON.parse(stored) } : { ...DEFAULT_SETTINGS };
+      if (!['moon', 'desert', 'arctic'].includes(parsed.mapId)) {
+        parsed.mapId = 'moon';
+        if (stored) {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+        }
       }
+      if (!localStorage.getItem(SHADOWS_MIGRATION_KEY)) {
+        parsed.shadows = false;
+        localStorage.setItem(SHADOWS_MIGRATION_KEY, '1');
+        if (stored) {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+        }
+      }
+      return parsed;
     } catch {
       // Fallback to default
     }

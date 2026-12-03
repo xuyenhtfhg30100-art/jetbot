@@ -19,9 +19,26 @@ export interface RoverStats {
   totalCores: number;
   monolithsScanned: number;
   totalMonoliths: number;
+  xp: number;
+  xpToNext: number;
+  level: number;
+  xpOrbsActive: number;
   upgrades: RoverUpgrades;
   position: { x: number; y: number; z: number };
   heading: number;
+}
+
+export interface XpOrbItem {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  value: number;
+  phase: number;
+  tier: 'common' | 'rare' | 'epic';
 }
 
 export interface GroundingChunk {
@@ -68,7 +85,12 @@ export interface HazardItem {
   y: number;
   z: number;
   radius: number;
-  type: 'laserPrism' | 'glitchRift' | 'firewallWall';
+  type: 'laserPrism' | 'glitchRift' | 'firewallWall' | 'cubeBlock';
+  sizeX?: number;
+  sizeY?: number;
+  sizeZ?: number;
+  color?: number;
+  stacked?: boolean;
   angle?: number;
   rotationSpeed?: number;
 }

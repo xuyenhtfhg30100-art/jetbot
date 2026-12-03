@@ -572,32 +572,48 @@ export function createRoverModel(): RealRobotObject {
 
   const laserRayGeo = new THREE.BufferGeometry().setFromPoints([
     new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(0, 0, -18),
+    new THREE.Vector3(0, 0, -20),
   ]);
   const lidarLaserRay = new THREE.Line(laserRayGeo, laserRedMat);
   lidarLaserRay.raycast = () => {};
   rplidarPuck.add(lidarLaserRay);
 
-  const scanFanGeo = new THREE.CircleGeometry(16, 32, 0, Math.PI / 3);
+  const scanFanGeo = new THREE.CircleGeometry(10, 28, Math.PI / 2 - Math.PI / 7, (Math.PI * 2) / 7);
   const scanFanMat = new THREE.MeshBasicMaterial({
     color: 0xef4444,
     transparent: true,
-    opacity: 0.15,
+    opacity: 0.16,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
   const lidarScanMesh = new THREE.Mesh(scanFanGeo, scanFanMat);
   lidarScanMesh.rotation.x = -Math.PI / 2;
-  lidarScanMesh.position.y = 0.5;
+  lidarScanMesh.position.y = 0.02;
   lidarScanMesh.raycast = () => {};
   rplidarPuck.add(lidarScanMesh);
+
+  const turretRingGeo = new THREE.RingGeometry(0.49, 0.54, 36);
+  const turretRingMat = new THREE.MeshBasicMaterial({
+    color: 0x22d3ee,
+    transparent: true,
+    opacity: 0.55,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const turretRing = new THREE.Mesh(turretRingGeo, turretRingMat);
+  turretRing.rotation.x = -Math.PI / 2;
+  turretRing.position.y = 0.01;
+  turretRing.raycast = () => {};
+  rplidarPuck.add(turretRing);
 
   rplidarGroup.add(rplidarPuck);
   registerAssembly('rplidar', rplidarGroup, [0, 1.60, 0.02], [0, 2.25, 0]);
   // Re-ensure raycast remains disabled on virtual laser visuals after registerAssembly
   lidarLaserRay.raycast = () => {};
   lidarScanMesh.raycast = () => {};
+  turretRing.raycast = () => {};
 
   // -------------------------------------------------------------
   // PART 4: Front CSI Camera & Green L-Bracket + Dual Headlights
@@ -1028,6 +1044,7 @@ export function createRoverModel(): RealRobotObject {
   const contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
   contactShadow.rotation.x = -Math.PI / 2;
   contactShadow.position.y = 0.02;
+  contactShadow.visible = false;
   contactShadow.raycast = () => {};
   rootGroup.add(contactShadow);
 
@@ -1041,6 +1058,8 @@ export function createRoverModel(): RealRobotObject {
   let targetRootLiftY = 0;
   let activeHighlightPartId: string | null = null;
   let hoveredPartId: string | null = null;
+  let lidarRingEnabled = true;
+  let scanPulseActive = false;
 
   const applyAssemblyTransforms = (dt: number) => {
     const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -1169,12 +1188,20 @@ export function createRoverModel(): RealRobotObject {
       headlightRight.intensity = active ? 5.5 : 3.2;
     },
     setScanActive: (active: boolean) => {
-      lidarLaserRay.visible = active;
-      lidarScanMesh.visible = active;
+      scanPulseActive = active;
+      const show = lidarRingEnabled || scanPulseActive;
+      lidarLaserRay.visible = show;
+      lidarScanMesh.visible = show;
+      turretRing.visible = show;
+      scanFanMat.opacity = scanPulseActive ? 0.34 : 0.16;
+      turretRingMat.opacity = scanPulseActive ? 0.9 : 0.55;
     },
     setLidarScanActive: (active: boolean) => {
-      lidarLaserRay.visible = active;
-      lidarScanMesh.visible = active;
+      lidarRingEnabled = active;
+      const show = lidarRingEnabled || scanPulseActive;
+      lidarLaserRay.visible = show;
+      lidarScanMesh.visible = show;
+      turretRing.visible = show;
     },
     setExplodedProgress: (t: number) => {
       explodedActive = t > 0.01;
@@ -1266,9 +1293,9 @@ export function createRoverModel(): RealRobotObject {
       return target;
     },
     update: (time: number, dt: number, speedRatio: number) => {
-      // RPLIDAR slow, smooth 360° sweep
-      rplidarPuck.rotation.y += dt * 1.6;
-      brassPulley.rotation.y += dt * 4.8;
+      // RPLIDAR 360° continuous high-speed laser turret sweep
+      rplidarPuck.rotation.y += dt * (scanPulseActive ? 8.5 : 4.8);
+      brassPulley.rotation.y += dt * 9.6;
 
       // Active heatsink fan
       fanRotor.rotation.y += dt * 35.0;
@@ -1278,7 +1305,7 @@ export function createRoverModel(): RealRobotObject {
 
       // Rotate wheels smoothly with drive speed (only if assembled & driving)
       if (!explodedActive && currentExplodeRatio < 0.05) {
-        const wheelRoll = speedRatio * 32.0 * dt;
+        const wheelRoll = -speedRatio * 32.0 * dt;
         leftAngleAccum += wheelRoll;
         rightAngleAccum += wheelRoll;
         leftWheel.rotation.x = leftAngleAccum;

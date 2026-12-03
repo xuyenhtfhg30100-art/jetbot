@@ -576,3 +576,231 @@ export function createOledScreenTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+// Procedural Lunar Regolith Ground Texture (Moon Map)
+export function createLunarGroundTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 1024;
+  const ctx = canvas.getContext('2d')!;
+
+  // Silvery-basalt lunar regolith base
+  ctx.fillStyle = '#4f5664';
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  // Subtle tonal patches (maria vs highlands)
+  for (let i = 0; i < 45; i++) {
+    const px = ((i * 193) % 1024);
+    const py = ((i * 317) % 1024);
+    const pr = 40 + (i % 6) * 28;
+    const grad = ctx.createRadialGradient(px, py, 4, px, py, pr);
+    grad.addColorStop(0, i % 2 === 0 ? 'rgba(30, 36, 46, 0.35)' : 'rgba(130, 142, 160, 0.24)');
+    grad.addColorStop(1, 'rgba(79, 86, 100, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Micro-craters with dark center & sunlit rim highlight
+  for (let i = 0; i < 36; i++) {
+    const cx = 48 + ((i * 227) % 928);
+    const cy = 48 + ((i * 389) % 928);
+    const cr = 10 + (i % 5) * 9;
+
+    const craterGrad = ctx.createRadialGradient(cx, cy, cr * 0.15, cx, cy, cr);
+    craterGrad.addColorStop(0, 'rgba(20, 25, 34, 0.72)');
+    craterGrad.addColorStop(0.7, 'rgba(38, 44, 54, 0.45)');
+    craterGrad.addColorStop(0.88, 'rgba(180, 192, 210, 0.48)');
+    craterGrad.addColorStop(1, 'rgba(79, 86, 100, 0)');
+    ctx.fillStyle = craterGrad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Fine mineral grain speckles
+  for (let i = 0; i < 2400; i++) {
+    const gx = (i * 131) % 1024;
+    const gy = (i * 257) % 1024;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(226, 232, 240, 0.14)' : 'rgba(15, 23, 42, 0.18)';
+    ctx.fillRect(gx, gy, 2, 2);
+  }
+
+  // Faint telemetry survey lines so speed & distance remain readable
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
+  ctx.lineWidth = 1.5;
+  for (let pos = 0; pos <= 1024; pos += 256) {
+    ctx.beginPath();
+    ctx.moveTo(pos, 0);
+    ctx.lineTo(pos, 1024);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, pos);
+    ctx.lineTo(1024, pos);
+    ctx.stroke();
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(22, 22);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+// Procedural Desert Sand & Dune Ripple Texture (Desert Map)
+export function createDesertGroundTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 1024;
+  const ctx = canvas.getContext('2d')!;
+
+  // Warm golden-terracotta desert sand base
+  ctx.fillStyle = '#c47d44';
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  // Wind-carved sand ripple bands (tileable horizontally & vertically)
+  for (let y = 0; y < 1024; y += 24) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    for (let x = 0; x <= 1024; x += 32) {
+      const wave = Math.sin((x / 1024) * Math.PI * 4 + y * 0.04) * 5;
+      ctx.lineTo(x, y + wave);
+    }
+    ctx.strokeStyle = y % 48 === 0 ? 'rgba(245, 194, 128, 0.35)' : 'rgba(120, 62, 24, 0.28)';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+  }
+
+  // Sun-baked clay & darker sand pockets
+  for (let i = 0; i < 36; i++) {
+    const sx = (i * 211) % 1024;
+    const sy = (i * 349) % 1024;
+    const sr = 35 + (i % 5) * 24;
+    const grad = ctx.createRadialGradient(sx, sy, 4, sx, sy, sr);
+    grad.addColorStop(0, i % 2 === 0 ? 'rgba(146, 78, 32, 0.28)' : 'rgba(234, 179, 114, 0.22)');
+    grad.addColorStop(1, 'rgba(196, 125, 68, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Desert pebbles & quartz grit
+  for (let i = 0; i < 2000; i++) {
+    const px = (i * 173) % 1024;
+    const py = (i * 281) % 1024;
+    ctx.fillStyle = i % 4 === 0 ? 'rgba(254, 240, 199, 0.22)' : 'rgba(92, 42, 16, 0.24)';
+    ctx.fillRect(px, py, 2, 2);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(22, 22);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+// Procedural Arctic Glacier & Snowfield Texture (Arctic Map)
+export function createArcticGroundTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 1024;
+  const ctx = canvas.getContext('2d')!;
+
+  // Pale glacial ice & snow base
+  ctx.fillStyle = '#c4dff2';
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  // Soft snow drifts
+  for (let i = 0; i < 40; i++) {
+    const sx = (i * 197) % 1024;
+    const sy = (i * 313) % 1024;
+    const sr = 50 + (i % 4) * 32;
+    const grad = ctx.createRadialGradient(sx, sy, 6, sx, sy, sr);
+    grad.addColorStop(0, i % 2 === 0 ? 'rgba(241, 248, 255, 0.55)' : 'rgba(116, 169, 212, 0.35)');
+    grad.addColorStop(1, 'rgba(196, 223, 242, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Glacial ice fracture lines
+  ctx.strokeStyle = 'rgba(56, 139, 196, 0.35)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 28; i++) {
+    const x1 = (i * 149) % 1024;
+    const y1 = (i * 263) % 1024;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x1 + ((i % 2 === 0 ? 1 : -1) * 70), y1 + 50);
+    ctx.lineTo(x1 + ((i % 2 === 0 ? 1 : -1) * 110), y1 + 120);
+    ctx.stroke();
+  }
+
+  // Frost sparkle dots
+  for (let i = 0; i < 1600; i++) {
+    const fx = (i * 163) % 1024;
+    const fy = (i * 241) % 1024;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.fillRect(fx, fy, 2, 2);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(22, 22);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+// Procedural Earth Globe Texture for Lunar Sky Backdrop
+export function createEarthSphereTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  // Deep ocean gradient
+  const ocean = ctx.createLinearGradient(0, 0, 0, 256);
+  ocean.addColorStop(0, '#bae6fd');
+  ocean.addColorStop(0.14, '#0284c7');
+  ocean.addColorStop(0.5, '#0369a1');
+  ocean.addColorStop(0.86, '#0284c7');
+  ocean.addColorStop(1, '#e0f2fe');
+  ctx.fillStyle = ocean;
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Stylized emerald/ochre continents
+  ctx.fillStyle = '#22c55e';
+  const continents = [
+    [130, 95, 55, 32],
+    [160, 145, 34, 48],
+    [280, 82, 72, 42],
+    [310, 130, 44, 52],
+    [400, 155, 38, 28],
+  ];
+  continents.forEach(([cx, cy, rx, ry]) => {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Swirling white atmospheric clouds
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
+  for (let i = 0; i < 24; i++) {
+    const cx = (i * 83) % 512;
+    const cy = 30 + ((i * 47) % 196);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 42 + (i % 3) * 18, 9, 0.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+

@@ -14,8 +14,25 @@ import {
   Camera,
   Image,
   Code2,
+  Map as MapIcon,
+  Check,
+  Gauge,
+  Minus,
+  Plus,
+  Navigation,
+  Flag,
+  Play,
+  RotateCcw,
+  Square,
+  Sparkles,
+  Trash2,
+  Radar,
 } from 'lucide-react';
 import { RoverStats, TechSector } from '../types/game';
+import { CameraMode, AutopilotMode } from '../three/GameEngine';
+import { MAP_PRESETS, MapId, getMapPreset } from '../data/maps';
+import { settingsManager } from '../utils/settings';
+import { MISSION_STAGES, MissionProgressState } from '../data/missionCourse';
 
 interface GameHUDProps {
   stats: RoverStats;
@@ -24,7 +41,20 @@ interface GameHUDProps {
   onTriggerScan: () => void;
   onOpenTerminal: () => void;
   onToggleCamera: () => void;
-  cameraMode: 'chase' | 'fpv' | 'underside' | 'inspect';
+  onSelectCamera?: (mode: CameraMode) => void;
+  cameraMode: CameraMode;
+  autopilotMode?: AutopilotMode;
+  autopilotNotice?: string | null;
+  autopilotSpeedPhase?: string | null;
+  onToggleAutopilot?: () => void;
+  onSelectAutopilotMode?: (mode: AutopilotMode) => void;
+  missionProgress?: MissionProgressState;
+  onStartMission?: () => void;
+  onResetMission?: () => void;
+  autoSpamXp?: boolean;
+  onSpawnXpOrbs?: (count: number, mode: 'around' | 'arena') => void;
+  onToggleAutoSpamXp?: () => void;
+  onClearXpOrbs?: () => void;
   onOpenSpecs: () => void;
   isMuted: boolean;
   onToggleMute: () => void;
@@ -34,13 +64,39 @@ interface GameHUDProps {
   isCodeOpen?: boolean;
   isScriptRunning?: boolean;
   onToggleCode?: () => void;
+  onRadarVisibilityChange?: (visible: boolean) => void;
 }
 
-const CAMERA_LABELS: Record<GameHUDProps['cameraMode'], string> = {
+const CAMERA_LABELS: Record<CameraMode, string> = {
   chase: 'Theo sau',
-  fpv: 'FPV',
+  fpv: 'Thứ nhất',
+  top: 'Từ trên',
   underside: 'Gầm xe',
   inspect: '360°',
+};
+
+const CAMERA_OPTIONS: Array<{ mode: CameraMode; label: string; desc: string; shortcut: string }> = [
+  { mode: 'chase', label: 'Theo sau xe', desc: 'Góc nhìn thứ ba tiêu chuẩn', shortcut: 'C' },
+  { mode: 'fpv', label: 'Góc nhìn thứ nhất', desc: 'Qua ống kính camera CSI trước mũi xe', shortcut: 'F' },
+  { mode: 'top', label: 'Từ trên xuống', desc: 'Quan sát toàn cảnh mặt bằng từ trên cao', shortcut: 'V' },
+  { mode: 'underside', label: 'Soi gầm xe', desc: 'Nhìn mô tơ DC & bánh đa hướng', shortcut: 'U' },
+  { mode: 'inspect', label: 'Xoay 360°', desc: 'Kéo chuột xoay quanh robot', shortcut: 'I' },
+];
+
+const AUTOPILOT_OPTIONS: Array<{ mode: AutopilotMode; label: string; desc: string }> = [
+  { mode: 'mission', label: 'Chạy tuyến nhiệm vụ 5 khu', desc: 'Start → Đường dẫn → Né vật cản → Điểm NV → Về đích' },
+  { mode: 'collect', label: 'Thu thập lõi & né vật cản', desc: 'Tự tìm lõi dữ liệu gần nhất bằng LIDAR' },
+  { mode: 'patrol', label: 'Tuần tra 4 trụ công nghệ', desc: 'Tự di chuyển vòng quanh 4 khu vực AI' },
+  { mode: 'avoid', label: 'Chạy tự do né vật cản', desc: 'Tự động tránh khối vuông & tường biên' },
+  { mode: 'off', label: 'Tắt tự động lái', desc: 'Chuyển về lái thủ công (WASD)' },
+];
+
+const AUTOPILOT_SHORT_LABELS: Record<AutopilotMode, string> = {
+  off: 'Tự lái [T]',
+  mission: 'Nhiệm vụ 5 khu',
+  collect: 'Thu thập lõi',
+  patrol: 'Tuần tra',
+  avoid: 'Né vật cản',
 };
 
 export const GameHUD: React.FC<GameHUDProps> = ({
@@ -50,7 +106,20 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onTriggerScan,
   onOpenTerminal,
   onToggleCamera,
+  onSelectCamera,
   cameraMode,
+  autopilotMode = 'off',
+  autopilotNotice = null,
+  autopilotSpeedPhase = null,
+  onToggleAutopilot,
+  onSelectAutopilotMode,
+  missionProgress = { activeStageIndex: 0, completed: false, isMissionAutopilot: false, elapsedSec: 0 },
+  onStartMission,
+  onResetMission,
+  autoSpamXp = false,
+  onSpawnXpOrbs,
+  onToggleAutoSpamXp,
+  onClearXpOrbs,
   onOpenSpecs,
   isMuted,
   onToggleMute,
@@ -60,8 +129,97 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   isCodeOpen,
   isScriptRunning,
   onToggleCode,
+  onRadarVisibilityChange,
 }) => {
   const [minimalHidden, setMinimalHidden] = useState(false);
+  const [missionPanelOpen, setMissionPanelOpen] = useState(true);
+  const [mapMenuOpen, setMapMenuOpen] = useState(false);
+  const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
+  const [cameraMenuOpen, setCameraMenuOpen] = useState(false);
+  const [autopilotMenuOpen, setAutopilotMenuOpen] = useState(false);
+  const [xpMenuOpen, setXpMenuOpen] = useState(false);
+  const [activeMapId, setActiveMapId] = useState<MapId>(settingsManager.get().mapId);
+  const [speedMultiplier, setSpeedMultiplier] = useState<number>(
+    settingsManager.get().speedMultiplier ?? 1.0
+  );
+  const [topDownHeight, setTopDownHeight] = useState<number>(
+    settingsManager.get().topDownHeight ?? 24
+  );
+  const [topDownFollowHeading, setTopDownFollowHeading] = useState<boolean>(
+    settingsManager.get().topDownFollowHeading ?? false
+  );
+  const [fpvFov, setFpvFov] = useState<number>(settingsManager.get().fpvFov ?? 72);
+  const [fpvPitch, setFpvPitch] = useState<number>(settingsManager.get().fpvPitch ?? 0);
+  const [lidarScanRing, setLidarScanRing] = useState<boolean>(
+    settingsManager.get().lidarScanRing ?? true
+  );
+
+  const mapMenuRef = React.useRef<HTMLDivElement>(null);
+  const speedMenuRef = React.useRef<HTMLDivElement>(null);
+  const cameraMenuRef = React.useRef<HTMLDivElement>(null);
+  const autopilotMenuRef = React.useRef<HTMLDivElement>(null);
+  const xpMenuRef = React.useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    return settingsManager.subscribe((s) => {
+      setActiveMapId(s.mapId);
+      setSpeedMultiplier(s.speedMultiplier ?? 1.0);
+      setTopDownHeight(s.topDownHeight ?? 24);
+      setTopDownFollowHeading(s.topDownFollowHeading ?? false);
+      setFpvFov(s.fpvFov ?? 72);
+      setFpvPitch(s.fpvPitch ?? 0);
+      setLidarScanRing(s.lidarScanRing ?? true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!mapMenuOpen && !speedMenuOpen && !cameraMenuOpen && !autopilotMenuOpen && !xpMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (mapMenuOpen && mapMenuRef.current && !mapMenuRef.current.contains(e.target as Node)) {
+        setMapMenuOpen(false);
+      }
+      if (speedMenuOpen && speedMenuRef.current && !speedMenuRef.current.contains(e.target as Node)) {
+        setSpeedMenuOpen(false);
+      }
+      if (cameraMenuOpen && cameraMenuRef.current && !cameraMenuRef.current.contains(e.target as Node)) {
+        setCameraMenuOpen(false);
+      }
+      if (
+        autopilotMenuOpen &&
+        autopilotMenuRef.current &&
+        !autopilotMenuRef.current.contains(e.target as Node)
+      ) {
+        setAutopilotMenuOpen(false);
+      }
+      if (xpMenuOpen && xpMenuRef.current && !xpMenuRef.current.contains(e.target as Node)) {
+        setXpMenuOpen(false);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        setMapMenuOpen(false);
+        setSpeedMenuOpen(false);
+        setCameraMenuOpen(false);
+        setAutopilotMenuOpen(false);
+        setXpMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [mapMenuOpen, speedMenuOpen, cameraMenuOpen, autopilotMenuOpen, xpMenuOpen]);
+
+  const adjustSpeed = (next: number) => {
+    const clamped = Math.round(Math.max(0.3, Math.min(2.0, next)) * 10) / 10;
+    settingsManager.update({ speedMultiplier: clamped });
+  };
+
+  useEffect(() => {
+    onRadarVisibilityChange?.(!minimalHidden);
+  }, [minimalHidden, onRadarVisibilityChange]);
 
   // Keyboard shortcut 'H' to hide/show secondary HUD elements
   useEffect(() => {
@@ -120,21 +278,67 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             </div>
           </div>
 
-          {/* Clean Inline Stats */}
-          <div className="flex items-center gap-2.5 text-[11px] text-slate-400 pt-0.5">
-            <span className="tabular-nums">
-              <strong className="text-white font-medium">{stats.speed}</strong> m/s
-            </span>
-            <span className="text-slate-600">·</span>
-            <span className="tabular-nums flex items-center gap-1">
-              <Cpu className="w-3 h-3 text-slate-400" />
-              <strong className="text-white font-medium">{stats.coresCollected}</strong>/{stats.totalCores}
-            </span>
-            <span className="text-slate-600">·</span>
-            <span className="tabular-nums flex items-center gap-1">
-              <Radio className="w-3 h-3 text-slate-400" />
-              <strong className="text-white font-medium">{stats.monolithsScanned}</strong>/{stats.totalMonoliths}
-            </span>
+          {/* Level & Experience Progress Bar */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px] text-slate-300">
+              <span className="flex items-center gap-1 text-emerald-300 font-medium">
+                <Sparkles className="w-3 h-3 text-emerald-400" />
+                Cấp {stats.level}
+              </span>
+              <span className="tabular-nums text-[10px] text-slate-400">
+                {stats.xp}/{stats.xpToNext} KN
+                {stats.xpOrbsActive > 0 ? ` · ${stats.xpOrbsActive} hạt` : ''}
+              </span>
+            </div>
+            <div className="h-1 bg-white/10 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-emerald-400 rounded-full transition-all duration-150"
+                style={{ width: `${Math.min(100, (stats.xp / Math.max(1, stats.xpToNext)) * 100)}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Clean Inline Stats + Quick Speed Stepper */}
+          <div className="flex items-center justify-between gap-2.5 text-[11px] text-slate-400 pt-0.5">
+            <div className="flex items-center gap-2">
+              <span className="tabular-nums">
+                <strong className="text-white font-medium">{stats.speed}</strong> m/s
+              </span>
+              <span className="text-slate-600">·</span>
+              <span className="tabular-nums flex items-center gap-1">
+                <Cpu className="w-3 h-3 text-slate-400" />
+                <strong className="text-white font-medium">{stats.coresCollected}</strong>/{stats.totalCores}
+              </span>
+              <span className="text-slate-600">·</span>
+              <span className="tabular-nums flex items-center gap-1">
+                <Radio className="w-3 h-3 text-slate-400" />
+                <strong className="text-white font-medium">{stats.monolithsScanned}</strong>/{stats.totalMonoliths}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-0.5 bg-white/5 rounded-md px-1 py-0.5">
+              <button
+                onClick={() => adjustSpeed(speedMultiplier - 0.2)}
+                className="p-0.5 rounded text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
+                title="Giảm tốc độ xe"
+              >
+                <Minus className="w-3 h-3" />
+              </button>
+              <button
+                onClick={() => adjustSpeed(1.0)}
+                className="px-1 text-[10px] font-medium text-cyan-300 tabular-nums hover:text-white"
+                title="Nhấn để đặt lại tốc độ chuẩn 1.0x"
+              >
+                {speedMultiplier.toFixed(1)}x
+              </button>
+              <button
+                onClick={() => adjustSpeed(speedMultiplier + 0.2)}
+                className="p-0.5 rounded text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
+                title="Tăng tốc độ xe"
+              >
+                <Plus className="w-3 h-3" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -153,14 +357,466 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               )}
             </div>
 
-            {/* Camera View Toggle */}
+            {/* Speed Control Popover */}
+            <div ref={speedMenuRef} className="relative">
+              <button
+                onClick={() => {
+                  setSpeedMenuOpen((prev) => !prev);
+                  setMapMenuOpen(false);
+                  setCameraMenuOpen(false);
+                  setAutopilotMenuOpen(false);
+                  setXpMenuOpen(false);
+                }}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
+                  speedMenuOpen
+                    ? 'bg-white text-slate-950 font-semibold'
+                    : 'text-slate-200 hover:bg-white/10'
+                }`}
+                title="Chỉnh tốc độ di chuyển xe"
+              >
+                <Gauge className={`w-3.5 h-3.5 ${speedMenuOpen ? 'text-slate-950' : 'text-cyan-400'}`} />
+                <span className="tabular-nums">{speedMultiplier.toFixed(1)}x</span>
+              </button>
+
+              {speedMenuOpen && (
+                <div className="absolute right-0 top-full mt-2 w-60 rounded-xl bg-slate-950/95 border border-white/15 shadow-2xl p-3 z-40 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-white">Chỉnh tốc độ xe</span>
+                    <span className="tabular-nums font-semibold text-cyan-400">
+                      {Math.round(36 * speedMultiplier)} m/s ({speedMultiplier.toFixed(1)}x)
+                    </span>
+                  </div>
+
+                  <input
+                    type="range"
+                    min="0.3"
+                    max="2.0"
+                    step="0.1"
+                    value={speedMultiplier}
+                    onChange={(e) => adjustSpeed(Number(e.target.value))}
+                    className="w-full accent-cyan-400 h-1.5 bg-white/10 rounded-full cursor-pointer"
+                  />
+
+                  <div className="grid grid-cols-4 gap-1">
+                    {[
+                      { val: 0.5, label: '0.5x' },
+                      { val: 1.0, label: '1.0x' },
+                      { val: 1.5, label: '1.5x' },
+                      { val: 2.0, label: '2.0x' },
+                    ].map((preset) => (
+                      <button
+                        key={preset.val}
+                        onClick={() => adjustSpeed(preset.val)}
+                        className={`py-1 rounded-md text-[11px] font-medium transition-colors ${
+                          Math.abs(speedMultiplier - preset.val) < 0.05
+                            ? 'bg-cyan-400 text-slate-950'
+                            : 'bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Map Biome Switcher */}
+            <div ref={mapMenuRef} className="relative">
+              <button
+                onClick={() => {
+                  setMapMenuOpen((prev) => !prev);
+                  setSpeedMenuOpen(false);
+                  setCameraMenuOpen(false);
+                  setAutopilotMenuOpen(false);
+                  setXpMenuOpen(false);
+                }}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
+                  mapMenuOpen
+                    ? 'bg-white text-slate-950 font-semibold'
+                    : 'text-slate-200 hover:bg-white/10'
+                }`}
+                title="Đổi bản đồ môi trường"
+              >
+                <MapIcon className="w-3.5 h-3.5 text-amber-400" />
+                <span className="hidden sm:inline">{getMapPreset(activeMapId).name}</span>
+              </button>
+
+              {mapMenuOpen && (
+                <div className="absolute right-0 top-full mt-2 w-56 rounded-xl bg-slate-950/95 border border-white/15 shadow-2xl p-1.5 z-40">
+                  <div className="px-2.5 py-1.5 text-[11px] font-medium text-slate-400 border-b border-white/10 mb-1">
+                    Chọn bản đồ lái thử
+                  </div>
+                  {MAP_PRESETS.map((m) => {
+                    const isCurrent = m.id === activeMapId;
+                    return (
+                      <button
+                        key={m.id}
+                        onClick={() => {
+                          settingsManager.update({ mapId: m.id });
+                          setMapMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left transition-colors ${
+                          isCurrent
+                            ? 'bg-white/15 text-white'
+                            : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: m.badgeColor }}
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium leading-tight">{m.name}</div>
+                            <div className="text-[10px] text-slate-400 truncate">{m.subtitle}</div>
+                          </div>
+                        </div>
+                        {isCurrent && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Camera View Selector & Tuner */}
+            <div ref={cameraMenuRef} className="relative">
+              <button
+                onClick={() => {
+                  setCameraMenuOpen((prev) => !prev);
+                  setMapMenuOpen(false);
+                  setSpeedMenuOpen(false);
+                  setAutopilotMenuOpen(false);
+                  setXpMenuOpen(false);
+                }}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
+                  cameraMenuOpen
+                    ? 'bg-white text-slate-950 font-semibold'
+                    : 'text-slate-200 hover:bg-white/10'
+                }`}
+                title="Chọn & chỉnh góc nhìn camera (C / F / V)"
+              >
+                <Camera className={`w-3.5 h-3.5 ${cameraMenuOpen ? 'text-slate-950' : 'text-emerald-400'}`} />
+                <span className="hidden sm:inline">{CAMERA_LABELS[cameraMode]}</span>
+              </button>
+
+              {cameraMenuOpen && (
+                <div className="absolute right-0 top-full mt-2 w-72 rounded-xl bg-slate-950/95 border border-white/15 shadow-2xl p-2 z-40 space-y-2">
+                  <div className="flex items-center justify-between px-2 py-1 border-b border-white/10">
+                    <span className="text-[11px] font-medium text-slate-300">Góc nhìn camera</span>
+                    <button
+                      onClick={onToggleCamera}
+                      className="text-[10px] text-emerald-400 hover:text-emerald-300"
+                    >
+                      Chuyển nhanh [C]
+                    </button>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    {CAMERA_OPTIONS.map((opt) => {
+                      const active = cameraMode === opt.mode;
+                      return (
+                        <button
+                          key={opt.mode}
+                          onClick={() => onSelectCamera?.(opt.mode)}
+                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
+                            active
+                              ? 'bg-emerald-500/20 border border-emerald-400/40 text-white'
+                              : 'text-slate-300 hover:bg-white/10 hover:text-white border border-transparent'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium leading-tight">{opt.label}</div>
+                            <div className="text-[10px] text-slate-400 truncate">{opt.desc}</div>
+                          </div>
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-slate-300 shrink-0">
+                            {opt.shortcut}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Live Top-Down Adjustment */}
+                  <div className="pt-2 border-t border-white/10 px-1.5 space-y-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-medium text-slate-200">Chỉnh góc Từ trên xuống</span>
+                      <span className="tabular-nums text-emerald-400">{topDownHeight}m</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="12"
+                      max="50"
+                      step="1"
+                      value={topDownHeight}
+                      onChange={(e) => {
+                        settingsManager.update({ topDownHeight: Number(e.target.value) });
+                        if (cameraMode !== 'top') onSelectCamera?.('top');
+                      }}
+                      className="w-full accent-emerald-400 h-1.5 bg-white/10 rounded-full cursor-pointer"
+                    />
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-400">Xoay bản đồ theo hướng xe</span>
+                      <button
+                        onClick={() => {
+                          settingsManager.update({ topDownFollowHeading: !topDownFollowHeading });
+                          if (cameraMode !== 'top') onSelectCamera?.('top');
+                        }}
+                        className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors ${
+                          topDownFollowHeading
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'bg-white/10 text-slate-300 hover:bg-white/15'
+                        }`}
+                      >
+                        {topDownFollowHeading ? 'Theo xe' : 'Cố định'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Live First-Person (FPV) Adjustment */}
+                  <div className="pt-2 border-t border-white/10 px-1.5 pb-1 space-y-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-medium text-slate-200">Chỉnh Góc nhìn thứ nhất</span>
+                      <span className="tabular-nums text-cyan-400">FOV {fpvFov}°</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="55"
+                      max="95"
+                      step="1"
+                      value={fpvFov}
+                      onChange={(e) => {
+                        settingsManager.update({ fpvFov: Number(e.target.value) });
+                        if (cameraMode !== 'fpv') onSelectCamera?.('fpv');
+                      }}
+                      className="w-full accent-cyan-400 h-1.5 bg-white/10 rounded-full cursor-pointer"
+                    />
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-slate-400">Góc ngẩng / cúi</span>
+                        <button
+                          onClick={() => {
+                            settingsManager.update({ fpvPitch: 0 });
+                            if (cameraMode !== 'fpv') onSelectCamera?.('fpv');
+                          }}
+                          className="text-[10px] text-cyan-400 hover:text-cyan-300"
+                        >
+                          Giữa ({fpvPitch >= 0 ? `+${Math.round(fpvPitch * 100)}` : Math.round(fpvPitch * 100)})
+                        </button>
+                      </div>
+                      <input
+                        type="range"
+                        min="-0.25"
+                        max="0.20"
+                        step="0.01"
+                        value={fpvPitch}
+                        onChange={(e) => {
+                          settingsManager.update({ fpvPitch: Number(e.target.value) });
+                          if (cameraMode !== 'fpv') onSelectCamera?.('fpv');
+                        }}
+                        className="w-full accent-cyan-400 h-1.5 bg-white/10 rounded-full cursor-pointer"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Built-in Autopilot Menu [T] */}
+            {onSelectAutopilotMode && (
+              <div ref={autopilotMenuRef} className="relative">
+                <button
+                  onClick={() => {
+                    setAutopilotMenuOpen((prev) => !prev);
+                    setMapMenuOpen(false);
+                    setSpeedMenuOpen(false);
+                    setCameraMenuOpen(false);
+                    setXpMenuOpen(false);
+                  }}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
+                    autopilotMode !== 'off'
+                      ? 'bg-emerald-500 text-slate-950 font-semibold'
+                      : autopilotMenuOpen
+                      ? 'bg-white text-slate-950 font-semibold'
+                      : 'text-slate-200 hover:bg-white/10'
+                  }`}
+                  title="Tự động lái AI (T)"
+                >
+                  <Navigation
+                    className={`w-3.5 h-3.5 ${
+                      autopilotMode !== 'off' || autopilotMenuOpen
+                        ? 'text-slate-950'
+                        : 'text-emerald-400'
+                    }`}
+                  />
+                  <span className="hidden md:inline">{AUTOPILOT_SHORT_LABELS[autopilotMode]}</span>
+                </button>
+
+                {autopilotMenuOpen && (
+                  <div className="absolute right-0 top-full mt-2 w-64 rounded-xl bg-slate-950/95 border border-white/15 shadow-2xl p-1.5 z-40 space-y-0.5">
+                    <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-medium text-slate-400 border-b border-white/10 mb-1">
+                      <span>Chế độ tự động lái</span>
+                      <button
+                        onClick={() => {
+                          onToggleAutopilot?.();
+                          setAutopilotMenuOpen(false);
+                        }}
+                        className="text-[10px] text-emerald-400 hover:text-emerald-300"
+                      >
+                        Bật/tắt [T]
+                      </button>
+                    </div>
+                    {AUTOPILOT_OPTIONS.map((opt) => {
+                      const active = autopilotMode === opt.mode;
+                      return (
+                        <button
+                          key={opt.mode}
+                          onClick={() => {
+                            onSelectAutopilotMode(opt.mode);
+                            setAutopilotMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left transition-colors ${
+                            active
+                              ? 'bg-emerald-500/20 border border-emerald-400/40 text-white'
+                              : 'text-slate-300 hover:bg-white/10 hover:text-white border border-transparent'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium leading-tight">{opt.label}</div>
+                            <div className="text-[10px] text-slate-400 truncate">{opt.desc}</div>
+                          </div>
+                          {active && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* XP Orbs Spawner Menu [X] */}
+            {onSpawnXpOrbs && (
+              <div ref={xpMenuRef} className="relative">
+                <button
+                  onClick={() => {
+                    setXpMenuOpen((prev) => !prev);
+                    setMapMenuOpen(false);
+                    setSpeedMenuOpen(false);
+                    setCameraMenuOpen(false);
+                    setAutopilotMenuOpen(false);
+                  }}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
+                    autoSpamXp
+                      ? 'bg-emerald-500 text-slate-950 font-semibold'
+                      : xpMenuOpen
+                      ? 'bg-white text-slate-950 font-semibold'
+                      : 'text-slate-200 hover:bg-white/10'
+                  }`}
+                  title="Thả / Spam hạt kinh nghiệm (X)"
+                >
+                  <Sparkles
+                    className={`w-3.5 h-3.5 ${
+                      autoSpamXp || xpMenuOpen ? 'text-slate-950' : 'text-emerald-400'
+                    }`}
+                  />
+                  <span className="hidden md:inline">Hạt KN [X]</span>
+                </button>
+
+                {xpMenuOpen && (
+                  <div className="absolute right-0 top-full mt-2 w-60 rounded-xl bg-slate-950/95 border border-white/15 shadow-2xl p-2 z-40 space-y-1.5">
+                    <div className="flex items-center justify-between px-1.5 py-1 text-[11px] font-medium text-slate-300 border-b border-white/10">
+                      <span>Spam hạt kinh nghiệm</span>
+                      <span className="text-[10px] tabular-nums text-emerald-400">
+                        {stats.xpOrbsActive} hạt
+                      </span>
+                    </div>
+
+                    <button
+                      onClick={() => onSpawnXpOrbs(25, 'around')}
+                      className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-xs text-emerald-200 transition-colors"
+                    >
+                      <span>Thả +25 hạt quanh xe</span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10">X</span>
+                    </button>
+
+                    <button
+                      onClick={() => onSpawnXpOrbs(60, 'arena')}
+                      className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-xs text-cyan-200 transition-colors"
+                    >
+                      <span>Rải +60 hạt toàn bản đồ</span>
+                      <span className="text-[10px] text-cyan-300">Vừa</span>
+                    </button>
+
+                    <button
+                      onClick={() => onSpawnXpOrbs(120, 'arena')}
+                      className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-xs text-amber-200 transition-colors"
+                    >
+                      <span>Bão +120 hạt kinh nghiệm</span>
+                      <span className="text-[10px] text-amber-300">Cực nhiều</span>
+                    </button>
+
+                    {onToggleAutoSpamXp && (
+                      <button
+                        onClick={onToggleAutoSpamXp}
+                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${
+                          autoSpamXp
+                            ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-semibold'
+                            : 'bg-white/5 hover:bg-white/10 text-slate-200 border-white/10'
+                        }`}
+                      >
+                        <span>Tự động spam liên tục</span>
+                        <span className="text-[10px]">{autoSpamXp ? 'Đang bật' : 'Tắt'}</span>
+                      </button>
+                    )}
+
+                    {onClearXpOrbs && stats.xpOrbsActive > 0 && (
+                      <button
+                        onClick={() => {
+                          onClearXpOrbs();
+                          setXpMenuOpen(false);
+                        }}
+                        className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-rose-500/20 text-[11px] text-slate-300 hover:text-rose-200 transition-colors"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Xóa hết hạt đang có</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* RPLIDAR 360° Scanning Ring Toggle [L] */}
             <button
-              onClick={onToggleCamera}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-white/10 transition-colors"
-              title="Đổi góc nhìn (C)"
+              onClick={() => settingsManager.update({ lidarScanRing: !lidarScanRing })}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
+                lidarScanRing
+                  ? 'bg-cyan-400/20 border border-cyan-400/45 text-cyan-200 font-medium'
+                  : 'text-slate-200 hover:bg-white/10 border border-transparent'
+              }`}
+              title="Bật/tắt vòng quét dò RPLIDAR 360° (L)"
             >
-              <Camera className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="hidden sm:inline">{CAMERA_LABELS[cameraMode]}</span>
+              <Radar className={`w-3.5 h-3.5 ${lidarScanRing ? 'text-cyan-300' : 'text-slate-400'}`} />
+              <span className="hidden xl:inline">LIDAR [L]</span>
+            </button>
+
+            {/* 5-Stage Mission Tracker Toggle */}
+            <button
+              onClick={() => setMissionPanelOpen((prev) => !prev)}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
+                missionPanelOpen
+                  ? 'bg-white/15 text-white font-medium'
+                  : 'text-slate-200 hover:bg-white/10'
+              }`}
+              title="Ẩn/hiện bảng nhiệm vụ 5 khu vực"
+            >
+              <Flag
+                className={`w-3.5 h-3.5 ${
+                  missionProgress.completed ? 'text-emerald-400' : 'text-amber-400'
+                }`}
+              />
+              <span className="hidden lg:inline">Nhiệm vụ</span>
             </button>
 
             {/* Exploded View Button [P] */}
@@ -193,7 +849,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 <Code2 className={`w-3.5 h-3.5 ${isCodeOpen ? 'text-slate-950' : 'text-cyan-400'}`} />
                 <span className="hidden md:inline">Code [K]</span>
                 {isScriptRunning && !isCodeOpen && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                 )}
               </button>
             )}
@@ -250,9 +906,130 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             </button>
           </div>
 
+          {autopilotMode !== 'off' && (
+            <div className="flex items-center gap-2 px-3 py-1 rounded-lg bg-slate-950/85 border border-emerald-400/30 text-[11px] text-emerald-300">
+              <span>Đang tự lái: {AUTOPILOT_SHORT_LABELS[autopilotMode]}</span>
+              {autopilotSpeedPhase && (
+                <>
+                  <span className="text-slate-500">·</span>
+                  <span className="text-cyan-300 font-medium">{autopilotSpeedPhase}</span>
+                </>
+              )}
+              <span className="text-slate-500">·</span>
+              <button
+                onClick={() => onSelectAutopilotMode?.('off')}
+                className="text-slate-200 hover:text-white underline"
+              >
+                Dừng [T]
+              </button>
+            </div>
+          )}
+          {autopilotNotice && autopilotMode !== 'off' && (
+            <div className="px-3 py-1 rounded-lg bg-slate-950/90 border border-amber-400/40 text-[11px] text-amber-300">
+              {autopilotNotice}
+            </div>
+          )}
           {cameraMode === 'inspect' && (
             <div className="px-3 py-1 rounded-lg bg-slate-950/70 backdrop-blur-md border border-white/10 text-[11px] text-slate-300">
               Kéo chuột xoay 360° · Lăn chuột phóng to
+            </div>
+          )}
+          {cameraMode === 'top' && (
+            <div className="px-3 py-1 rounded-lg bg-slate-950/70 backdrop-blur-md border border-white/10 text-[11px] text-slate-300">
+              Góc từ trên xuống ({topDownHeight}m) · Lăn chuột chỉnh độ cao
+            </div>
+          )}
+
+          {/* 5-Stage Autonomous Mission Course Card */}
+          {missionPanelOpen && (
+            <div className="w-[262px] rounded-xl bg-slate-950/88 border border-white/15 shadow-2xl p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+                <div className="flex items-center gap-1.5">
+                  <Flag
+                    className={`w-3.5 h-3.5 ${
+                      missionProgress.completed ? 'text-emerald-400' : 'text-amber-400'
+                    }`}
+                  />
+                  <span className="text-xs font-semibold text-white">Nhiệm vụ 5 khu vực</span>
+                </div>
+                <span className="text-[11px] font-mono tabular-nums text-slate-300">
+                  {missionProgress.completed
+                    ? `Xong · ${missionProgress.elapsedSec.toFixed(1)}s`
+                    : `${missionProgress.elapsedSec.toFixed(1)}s`}
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                {MISSION_STAGES.map((stage, idx) => {
+                  const isDone = missionProgress.completed || idx < missionProgress.activeStageIndex;
+                  const isCurrent =
+                    !missionProgress.completed && idx === missionProgress.activeStageIndex;
+                  return (
+                    <div
+                      key={stage.id}
+                      className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg border text-left transition-colors ${
+                        isCurrent
+                          ? 'bg-white/10 border-white/25'
+                          : isDone
+                          ? 'bg-emerald-500/10 border-emerald-500/25'
+                          : 'bg-white/[0.02] border-transparent opacity-70'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: stage.badgeColor }}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-semibold text-white leading-tight">
+                            {stage.zoneLabel}
+                          </div>
+                          <div className="text-[10px] text-slate-300 truncate">
+                            {stage.taskLabel}
+                          </div>
+                        </div>
+                      </div>
+                      {isDone ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      ) : isCurrent ? (
+                        <span className="text-[10px] font-medium text-cyan-300 shrink-0">
+                          Đang chạy
+                        </span>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-1.5 pt-0.5">
+                {autopilotMode === 'mission' ? (
+                  <button
+                    onClick={() => onSelectAutopilotMode?.('off')}
+                    className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-rose-500/20 border border-rose-400/40 text-rose-200 hover:bg-rose-500/30 text-xs font-medium transition-colors"
+                  >
+                    <Square className="w-3 h-3 fill-current" />
+                    <span>Dừng tự chạy</span>
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => onStartMission?.()}
+                    className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold transition-colors"
+                  >
+                    <Play className="w-3 h-3 fill-current" />
+                    <span>{missionProgress.completed ? 'Chạy lại tuyến' : 'Chạy nhiệm vụ'}</span>
+                  </button>
+                )}
+
+                {onResetMission && (
+                  <button
+                    onClick={onResetMission}
+                    className="p-1.5 rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
+                    title="Đặt lại JetBot về điểm START"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -313,6 +1090,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
         <div className="hidden sm:flex items-center gap-2.5 text-[11px] text-slate-400/80">
           <span>WASD Di chuyển</span>
+          <span>·</span>
+          <span>L Vòng dò 360°</span>
+          <span>·</span>
+          <span>X Thả hạt KN</span>
           <span>·</span>
           <span>P Tách bộ phận</span>
           <span>·</span>

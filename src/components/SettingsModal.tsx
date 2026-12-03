@@ -7,6 +7,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { AppSettings, settingsManager } from '../utils/settings';
+import { MAP_PRESETS } from '../data/maps';
 import { soundManager } from '../audio/SoundEffects';
 import { voiceNarrator } from '../audio/VoiceNarrator';
 
@@ -135,6 +136,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
         <div className="px-6 py-2 overflow-y-auto flex-1 text-sm">
           {activeTab === 'graphics' && (
             <div className="divide-y divide-white/5">
+              <div className="py-4 space-y-2.5">
+                <div>
+                  <div className="font-medium text-white">Bản đồ mô phỏng</div>
+                  <div className="text-xs text-slate-400">Chọn địa hình và khí quyển sa bàn 3D</div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {MAP_PRESETS.map((m) => {
+                    const selected = settings.mapId === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        onClick={() => updateSetting('mapId', m.id)}
+                        className={`flex flex-col items-start gap-1 p-2.5 rounded-xl border text-left transition-colors ${
+                          selected
+                            ? 'bg-white text-slate-950 border-white'
+                            : 'bg-white/5 text-slate-200 border-white/10 hover:bg-white/10'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 text-xs font-semibold">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: m.badgeColor }}
+                          />
+                          <span>{m.name}</span>
+                        </div>
+                        <span
+                          className={`text-[10px] leading-tight ${
+                            selected ? 'text-slate-700' : 'text-slate-400'
+                          }`}
+                        >
+                          {m.subtitle}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-4">
                 <div>
                   <div className="font-medium text-white">Chất lượng hiển thị</div>
@@ -287,6 +326,49 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
 
           {activeTab === 'controls' && (
             <div className="divide-y divide-white/5">
+              <div className="py-4 space-y-2.5">
+                <div className="flex justify-between text-xs">
+                  <div>
+                    <span className="text-white font-medium text-sm">Tốc độ di chuyển xe</span>
+                    <div className="text-slate-400 text-xs">
+                      Giới hạn tốc độ tối đa cho cả lái tay và code tự lái
+                    </div>
+                  </div>
+                  <span className="text-cyan-400 font-semibold tabular-nums">
+                    {(settings.speedMultiplier ?? 1.0).toFixed(1)}x ({Math.round(36 * (settings.speedMultiplier ?? 1.0))} m/s)
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0.3"
+                  max="2.0"
+                  step="0.1"
+                  value={settings.speedMultiplier ?? 1.0}
+                  onChange={(e) => updateSetting('speedMultiplier', Number(e.target.value))}
+                  className="w-full accent-cyan-400 h-1 bg-white/10 rounded-full cursor-pointer"
+                />
+                <div className="flex gap-1.5 pt-1">
+                  {[
+                    { val: 0.5, label: 'Chậm (0.5x)' },
+                    { val: 1.0, label: 'Chuẩn (1.0x)' },
+                    { val: 1.5, label: 'Nhanh (1.5x)' },
+                    { val: 2.0, label: 'Tối đa (2.0x)' },
+                  ].map((p) => (
+                    <button
+                      key={p.val}
+                      onClick={() => updateSetting('speedMultiplier', p.val)}
+                      className={`flex-1 py-1.5 rounded-lg text-[11px] font-medium transition-colors ${
+                        Math.abs((settings.speedMultiplier ?? 1.0) - p.val) < 0.05
+                          ? 'bg-white text-slate-950'
+                          : 'bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="py-4 space-y-2">
                 <div className="flex justify-between text-xs">
                   <span className="text-slate-300 font-medium">Độ nhạy xoay camera</span>
@@ -325,11 +407,80 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
                 />
               </div>
 
+              <div className="py-4 space-y-2.5">
+                <div className="flex justify-between text-xs">
+                  <div>
+                    <span className="text-white font-medium text-sm">Góc nhìn từ trên xuống</span>
+                    <div className="text-slate-400 text-xs">Độ cao camera khi bật chế độ [V]</div>
+                  </div>
+                  <span className="text-emerald-400 font-semibold tabular-nums">
+                    {settings.topDownHeight ?? 24}m
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="12"
+                  max="50"
+                  step="1"
+                  value={settings.topDownHeight ?? 24}
+                  onChange={(e) => updateSetting('topDownHeight', Number(e.target.value))}
+                  className="w-full accent-emerald-400 h-1 bg-white/10 rounded-full cursor-pointer"
+                />
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-xs text-slate-300">Xoay góc nhìn trên theo hướng xe</span>
+                  <ToggleSwitch
+                    checked={settings.topDownFollowHeading ?? false}
+                    onChange={() =>
+                      updateSetting('topDownFollowHeading', !(settings.topDownFollowHeading ?? false))
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="py-4 space-y-2.5">
+                <div className="flex justify-between text-xs">
+                  <div>
+                    <span className="text-white font-medium text-sm">Góc nhìn thứ nhất (FPV)</span>
+                    <div className="text-slate-400 text-xs">Góc rộng ống kính &amp; độ ngẩng camera CSI [F]</div>
+                  </div>
+                  <span className="text-cyan-400 font-semibold tabular-nums">
+                    FOV {settings.fpvFov ?? 72}°
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="55"
+                  max="95"
+                  step="1"
+                  value={settings.fpvFov ?? 72}
+                  onChange={(e) => updateSetting('fpvFov', Number(e.target.value))}
+                  className="w-full accent-cyan-400 h-1 bg-white/10 rounded-full cursor-pointer"
+                />
+                <div className="flex justify-between text-xs pt-1">
+                  <span className="text-slate-300">Góc ngẩng / cúi FPV</span>
+                  <span className="text-slate-400 tabular-nums">
+                    {Math.round((settings.fpvPitch ?? 0) * 100)}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="-0.25"
+                  max="0.20"
+                  step="0.01"
+                  value={settings.fpvPitch ?? 0}
+                  onChange={(e) => updateSetting('fpvPitch', Number(e.target.value))}
+                  className="w-full accent-cyan-400 h-1 bg-white/10 rounded-full cursor-pointer"
+                />
+              </div>
+
               <div className="py-4 text-xs text-slate-400 grid grid-cols-2 gap-y-2 gap-x-4">
                 <div><strong className="text-slate-200 font-medium">WASD</strong> · Di chuyển</div>
                 <div><strong className="text-slate-200 font-medium">Space</strong> · Tăng tốc</div>
-                <div><strong className="text-slate-200 font-medium">P</strong> · Tách bộ phận</div>
+                <div><strong className="text-slate-200 font-medium">T</strong> · Tự động lái AI</div>
                 <div><strong className="text-slate-200 font-medium">C</strong> · Đổi góc nhìn</div>
+                <div><strong className="text-slate-200 font-medium">F</strong> · Góc nhìn thứ nhất</div>
+                <div><strong className="text-slate-200 font-medium">V</strong> · Từ trên xuống</div>
+                <div><strong className="text-slate-200 font-medium">P</strong> · Tách bộ phận</div>
                 <div><strong className="text-slate-200 font-medium">U</strong> · Soi gầm xe</div>
                 <div><strong className="text-slate-200 font-medium">I</strong> · Triển lãm 360°</div>
                 <div><strong className="text-slate-200 font-medium">E</strong> · Quét trụ dữ liệu</div>
