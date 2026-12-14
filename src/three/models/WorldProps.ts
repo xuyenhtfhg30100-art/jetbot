@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { TechSector, DataCoreItem, HazardItem, XpOrbItem } from '../../types/game';
-import { createMonolithGlyphTexture, createEarthSphereTexture } from '../materials';
+import { createEarthSphereTexture, createAprilTagBoardTexture } from '../materials';
 import { MapId, MapThemeColors } from '../../data/maps';
 import { MISSION_WAYPOINTS } from '../../data/missionCourse';
+import { APRILTAG_STATIONS } from '../../data/aprilTags';
 import { ObstacleBox } from '../../utils/pathfinder';
 
 export function disposeObjectTree(root: THREE.Object3D) {
@@ -34,71 +35,69 @@ export function createTechMonolith(sector: TechSector): TechMonolithObject {
   const group = new THREE.Group();
   group.position.set(...sector.worldPos);
 
+  const standSlateMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    metalness: 0.55,
+    roughness: 0.45,
+  });
+
   const baseSlateMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    metalness: 0.9,
-    roughness: 0.25,
+    color: 0x1e293b,
+    metalness: 0.35,
+    roughness: 0.7,
   });
 
   const coreEmissiveMat = new THREE.MeshStandardMaterial({
     color: sector.color,
     emissive: sector.color,
-    emissiveIntensity: 0.8,
-    metalness: 0.2,
-    roughness: 0.1,
+    emissiveIntensity: 0.45,
+    metalness: 0.15,
+    roughness: 0.25,
   });
 
-  // 1. Pedestal Base
-  const baseGeo = new THREE.CylinderGeometry(3.2, 4.0, 1.2, 8);
+  // 1. Concrete / Composite Lab Pedestal Base
+  const baseGeo = new THREE.CylinderGeometry(2.6, 3.0, 0.45, 16);
   const baseMesh = new THREE.Mesh(baseGeo, baseSlateMat);
-  baseMesh.position.y = 0.6;
-  baseMesh.receiveShadow = true;
+  baseMesh.position.y = 0.225;
   group.add(baseMesh);
 
-  // 2. Outer Tiered Pylons (4 Quadrant Columns)
-  for (let i = 0; i < 4; i++) {
-    const angle = (i * Math.PI) / 2 + Math.PI / 4;
-    const pylonGeo = new THREE.BoxGeometry(0.8, 12, 0.8);
-    const pylon = new THREE.Mesh(pylonGeo, baseSlateMat);
-    pylon.position.set(Math.cos(angle) * 2.2, 6.6, Math.sin(angle) * 2.2);
-    pylon.castShadow = true;
-    group.add(pylon);
-  }
+  // 2. Realistic Aluminum Sensor Station Mast
+  const mastGeo = new THREE.CylinderGeometry(0.28, 0.36, 4.4, 12);
+  const mast = new THREE.Mesh(mastGeo, standSlateMat);
+  mast.position.y = 2.4;
+  group.add(mast);
 
-  // 3. Central Crystalline Data Core
-  const coreGeo = new THREE.OctahedronGeometry(1.5, 2);
+  // Cross sensor housing head
+  const headMesh = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 0.7), standSlateMat);
+  headMesh.position.y = 4.6;
+  group.add(headMesh);
+
+  // 3. Beacon Indicator Dome (replaces sci-fi floating crystal)
+  const coreGeo = new THREE.CylinderGeometry(0.32, 0.36, 0.42, 16);
   const coreMesh = new THREE.Mesh(coreGeo, coreEmissiveMat);
-  coreMesh.position.y = 6.5;
+  coreMesh.position.y = 5.15;
   group.add(coreMesh);
 
-  // 4. Floating Glyph Ring with Procedural Canvas Texture
-  const ringGeo = new THREE.CylinderGeometry(2.6, 2.6, 1.4, 24, 1, true);
-  const glyphTex = createMonolithGlyphTexture(sector.hexColor);
+  // Subtle Station Ring Decal on Floor (kept as dummy ref for interface compatibility)
+  const ringGeo = new THREE.RingGeometry(2.85, 3.05, 32);
   const ringMat = new THREE.MeshBasicMaterial({
-    map: glyphTex,
-    transparent: true,
-    opacity: 0.85,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-  });
-  const glyphRing = new THREE.Mesh(ringGeo, ringMat);
-  glyphRing.position.y = 6.5;
-  group.add(glyphRing);
-
-  // 5. Sky Beacon & Point Light
-  const skyBeamGeo = new THREE.CylinderGeometry(0.08, 0.4, 60, 8);
-  const skyBeamMat = new THREE.MeshBasicMaterial({
     color: sector.color,
     transparent: true,
     opacity: 0.35,
-    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
   });
-  const skyBeam = new THREE.Mesh(skyBeamGeo, skyBeamMat);
-  skyBeam.position.y = 35;
-  group.add(skyBeam);
+  const glyphRing = new THREE.Mesh(ringGeo, ringMat);
+  glyphRing.rotation.x = -Math.PI / 2;
+  glyphRing.position.y = 0.04;
+  group.add(glyphRing);
 
-  const beaconLight = new THREE.PointLight(sector.color, 4, 25);
-  beaconLight.position.y = 7.5;
+  // Keep minimal skyBeam stub hidden so interface stays unchanged without arcade beams
+  const skyBeam = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), new THREE.MeshBasicMaterial());
+  skyBeam.visible = false;
+
+  const beaconLight = new THREE.PointLight(sector.color, 1.2, 14);
+  beaconLight.position.y = 5.3;
   group.add(beaconLight);
 
   return {
@@ -109,11 +108,7 @@ export function createTechMonolith(sector: TechSector): TechMonolithObject {
     beaconLight,
     skyBeam,
     update: (time: number) => {
-      coreMesh.rotation.y = time * 0.8;
-      coreMesh.rotation.x = Math.sin(time * 0.5) * 0.3;
-      coreMesh.position.y = 6.5 + Math.sin(time * 1.5) * 0.4;
-      glyphRing.rotation.y = -time * 0.4;
-      skyBeamMat.opacity = 0.25 + Math.sin(time * 3) * 0.15;
+      coreEmissiveMat.emissiveIntensity = 0.35 + Math.sin(time * 2.2) * 0.12;
     },
   };
 }
@@ -127,48 +122,47 @@ export function createDataCores(items: DataCoreItem[]): {
   const instances: Array<{ id: number; mesh: THREE.Mesh; item: DataCoreItem }> = [];
 
   const matQuantum = new THREE.MeshStandardMaterial({
-    color: 0x38bdf8,
-    emissive: 0x0284c7,
-    emissiveIntensity: 0.9,
-    metalness: 0.1,
-    roughness: 0.1,
+    color: 0x0284c7,
+    emissive: 0x0369a1,
+    emissiveIntensity: 0.3,
+    metalness: 0.3,
+    roughness: 0.35,
   });
 
   const matNeural = new THREE.MeshStandardMaterial({
-    color: 0xa855f7,
-    emissive: 0x7e22ce,
-    emissiveIntensity: 0.9,
-    metalness: 0.1,
-    roughness: 0.1,
+    color: 0x9333ea,
+    emissive: 0x6b21a8,
+    emissiveIntensity: 0.3,
+    metalness: 0.3,
+    roughness: 0.35,
   });
 
   const matEnergy = new THREE.MeshStandardMaterial({
-    color: 0xfacc15,
-    emissive: 0xeab308,
-    emissiveIntensity: 0.9,
-    metalness: 0.1,
-    roughness: 0.1,
+    color: 0xeab308,
+    emissive: 0xca8a04,
+    emissiveIntensity: 0.3,
+    metalness: 0.3,
+    roughness: 0.35,
   });
 
-  items.forEach((item) => {
-    const geo = new THREE.IcosahedronGeometry(0.55, 0);
-    const mat = item.type === 'quantum' ? matQuantum : item.type === 'neural' ? matNeural : matEnergy;
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(item.x, item.y, item.z);
-    mesh.castShadow = true;
+  const capMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    metalness: 0.55,
+    roughness: 0.4,
+  });
 
-    // Soft mini contact shadow
-    const ringGeo = new THREE.RingGeometry(0.3, 0.6, 12);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0x00f0ff,
-      transparent: true,
-      opacity: 0.25,
-      side: THREE.DoubleSide,
-    });
-    const ring = new THREE.Mesh(ringGeo, ringMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = -0.55;
-    mesh.add(ring);
+  // Realistic calibration puck / target canister markers on the floor
+  const puckGeo = new THREE.CylinderGeometry(0.45, 0.52, 0.65, 16);
+  const capGeo = new THREE.CylinderGeometry(0.32, 0.44, 0.12, 16);
+
+  items.forEach((item) => {
+    const mat = item.type === 'quantum' ? matQuantum : item.type === 'neural' ? matNeural : matEnergy;
+    const mesh = new THREE.Mesh(puckGeo, mat);
+    mesh.position.set(item.x, 0.33, item.z);
+
+    const topCap = new THREE.Mesh(capGeo, capMat);
+    topCap.position.y = 0.38;
+    mesh.add(topCap);
 
     group.add(mesh);
     instances.push({ id: item.id, mesh, item });
@@ -180,9 +174,7 @@ export function createDataCores(items: DataCoreItem[]): {
     update: (time: number) => {
       instances.forEach((inst, idx) => {
         if (!inst.item.collected) {
-          inst.mesh.rotation.y = time * 2.2 + idx;
-          inst.mesh.rotation.x = Math.sin(time * 1.8 + idx) * 0.4;
-          inst.mesh.position.y = inst.item.y + Math.sin(time * 3 + idx) * 0.25;
+          inst.mesh.rotation.y = time * 0.9 + idx;
         } else {
           inst.mesh.visible = false;
         }
@@ -193,7 +185,7 @@ export function createDataCores(items: DataCoreItem[]): {
 
 export function createHazards(
   items: HazardItem[],
-  theme?: Partial<MapThemeColors>
+  _theme?: Partial<MapThemeColors>
 ): {
   group: THREE.Group;
   hazards: Array<{ item: HazardItem; group: THREE.Group; beam?: THREE.Mesh }>;
@@ -202,128 +194,134 @@ export function createHazards(
   const group = new THREE.Group();
   const instances: Array<{ item: HazardItem; group: THREE.Group; beam?: THREE.Mesh }> = [];
 
-  const blockBodyMat = new THREE.MeshStandardMaterial({
-    color: theme?.bodyColor ?? 0x162032,
-    metalness: 0.35,
-    roughness: 0.62,
+  // Realistic physical obstacle materials (no neon glows or sci-fi wireframes)
+  const crateMat = new THREE.MeshStandardMaterial({
+    color: 0xb08454, // Natural plywood / corrugated lab crate
+    roughness: 0.88,
+    metalness: 0.04,
   });
-
-  const plinthMat = new THREE.MeshStandardMaterial({
-    color: theme?.plinthColor ?? 0x090f1d,
-    metalness: 0.72,
-    roughness: 0.35,
+  const crateTrimMat = new THREE.MeshStandardMaterial({
+    color: 0x5c4028, // Timber corner trim / pallet skids
+    roughness: 0.9,
+    metalness: 0.04,
   });
-
-  const capPlateMat = new THREE.MeshStandardMaterial({
-    color: theme?.capColor ?? 0x1e293b,
-    metalness: 0.55,
+  const concreteMat = new THREE.MeshStandardMaterial({
+    color: 0x6b7280, // Matte concrete test block
+    roughness: 0.92,
+    metalness: 0.05,
+  });
+  const darkBaseMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    roughness: 0.78,
+    metalness: 0.18,
+  });
+  const redBarrierMat = new THREE.MeshStandardMaterial({
+    color: 0xb91c1c, // Realistic red industrial safety barrier
+    roughness: 0.58,
+    metalness: 0.08,
+  });
+  const whiteReflectiveMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
     roughness: 0.4,
+    metalness: 0.1,
+  });
+  const cautionYellowMat = new THREE.MeshStandardMaterial({
+    color: 0xd97706,
+    roughness: 0.65,
+    metalness: 0.06,
   });
 
-  const accentMats = new Map<number, THREE.MeshBasicMaterial>();
-  const getAccentMat = (hex: number) => {
-    let mat = accentMats.get(hex);
-    if (!mat) {
-      mat = new THREE.MeshBasicMaterial({
-        color: hex,
-        transparent: true,
-        opacity: 0.85,
-      });
-      accentMats.set(hex, mat);
-    }
-    return mat;
-  };
-
-  items.forEach((item) => {
+  items.forEach((item, idx) => {
     const hGroup = new THREE.Group();
     hGroup.position.set(item.x, item.y, item.z);
 
     const w = item.sizeX ?? item.radius * 1.6;
-    const h = item.sizeY ?? 2.6;
+    const h = item.sizeY ?? 2.4;
     const d = item.sizeZ ?? item.radius * 1.6;
-    const accentHex = item.color ?? theme?.accentColor ?? 0x38bdf8;
-    const accentMat = getAccentMat(accentHex);
+    const isRedZoneBlock = item.color === 0xef4444;
+    const isCrate = !isRedZoneBlock && idx % 2 === 0;
 
-    // 1. Grounded plinth base (bottom-center flush at y = 0)
-    const plinthH = 0.22;
-    const plinth = new THREE.Mesh(
-      new THREE.BoxGeometry(w + 0.34, plinthH, d + 0.34),
-      plinthMat
+    // Grounded base skid / concrete footing
+    const baseH = 0.14;
+    const base = new THREE.Mesh(
+      new THREE.BoxGeometry(w + 0.12, baseH, d + 0.12),
+      isCrate ? crateTrimMat : darkBaseMat
     );
-    plinth.position.y = plinthH * 0.5;
-    plinth.castShadow = true;
-    plinth.receiveShadow = true;
-    hGroup.add(plinth);
+    base.position.y = baseH * 0.5;
+    hGroup.add(base);
 
-    // 2. Primary architectural cube body
-    const bodyH = Math.max(0.8, h - plinthH);
-    const bodyGeo = new THREE.BoxGeometry(w, bodyH, d);
-    const body = new THREE.Mesh(bodyGeo, blockBodyMat);
-    body.position.y = plinthH + bodyH * 0.5;
-    body.castShadow = true;
-    body.receiveShadow = true;
+    const bodyH = Math.max(0.8, h - baseH);
+    const bodyMat = isRedZoneBlock ? redBarrierMat : isCrate ? crateMat : concreteMat;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, bodyH, d), bodyMat);
+    body.position.y = baseH + bodyH * 0.5;
     hGroup.add(body);
 
-    // Crisp edge outline around main cube
-    const edges = new THREE.LineSegments(
-      new THREE.EdgesGeometry(bodyGeo),
-      new THREE.LineBasicMaterial({
-        color: accentHex,
-        transparent: true,
-        opacity: 0.45,
-      })
-    );
-    edges.position.copy(body.position);
-    hGroup.add(edges);
+    if (isRedZoneBlock) {
+      // Realistic white reflective safety stripe on red obstacle blocks
+      const stripe = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 0.03, 0.24, d + 0.03),
+        whiteReflectiveMat
+      );
+      stripe.position.y = baseH + bodyH * 0.68;
+      hGroup.add(stripe);
+    } else if (isCrate) {
+      // Wooden crate frame battens top & bottom
+      const topFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 0.04, 0.14, d + 0.04),
+        crateTrimMat
+      );
+      topFrame.position.y = h - 0.07;
+      hGroup.add(topFrame);
 
-    // 3. Recessed glowing accent collar band near top
-    const bandH = 0.08;
-    const band = new THREE.Mesh(
-      new THREE.BoxGeometry(w + 0.04, bandH, d + 0.04),
-      accentMat
-    );
-    band.position.y = h - 0.24;
-    hGroup.add(band);
+      const midBrace = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 0.03, 0.12, d + 0.03),
+        crateTrimMat
+      );
+      midBrace.position.y = baseH + bodyH * 0.5;
+      hGroup.add(midBrace);
+    } else {
+      // Concrete barrier top bevel + subtle industrial caution band
+      const topCap = new THREE.Mesh(
+        new THREE.BoxGeometry(w * 0.9, 0.14, d * 0.9),
+        concreteMat
+      );
+      topCap.position.y = h + 0.07;
+      hGroup.add(topCap);
 
-    // 4. Stepped top cap plate
-    const cap = new THREE.Mesh(
-      new THREE.BoxGeometry(w * 0.84, 0.14, d * 0.84),
-      capPlateMat
-    );
-    cap.position.y = h + 0.07;
-    cap.castShadow = true;
-    cap.receiveShadow = true;
-    hGroup.add(cap);
+      const cautionBand = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 0.02, 0.14, d + 0.02),
+        cautionYellowMat
+      );
+      cautionBand.position.y = h - 0.22;
+      hGroup.add(cautionBand);
+    }
 
-    // 5. Optional upper stacked smaller cube
+    // Optional stacked upper crate / block
     if (item.stacked) {
-      const topW = w * 0.58;
-      const topH = h * 0.52;
-      const topD = d * 0.58;
-      const topGeo = new THREE.BoxGeometry(topW, topH, topD);
-      const topCube = new THREE.Mesh(topGeo, blockBodyMat);
-      topCube.position.y = h + 0.14 + topH * 0.5;
-      topCube.castShadow = true;
-      topCube.receiveShadow = true;
+      const topW = w * 0.62;
+      const topH = h * 0.5;
+      const topD = d * 0.62;
+      const topCube = new THREE.Mesh(new THREE.BoxGeometry(topW, topH, topD), bodyMat);
+      topCube.position.y = h + topH * 0.5 + (isCrate || isRedZoneBlock ? 0 : 0.14);
+      topCube.rotation.y = isCrate ? 0.14 : 0;
       hGroup.add(topCube);
 
-      const topEdges = new THREE.LineSegments(
-        new THREE.EdgesGeometry(topGeo),
-        new THREE.LineBasicMaterial({
-          color: accentHex,
-          transparent: true,
-          opacity: 0.55,
-        })
-      );
-      topEdges.position.copy(topCube.position);
-      hGroup.add(topEdges);
-
-      const topStripe = new THREE.Mesh(
-        new THREE.BoxGeometry(topW + 0.03, 0.06, topD + 0.03),
-        accentMat
-      );
-      topStripe.position.y = h + 0.14 + topH - 0.14;
-      hGroup.add(topStripe);
+      if (isRedZoneBlock) {
+        const topStripe = new THREE.Mesh(
+          new THREE.BoxGeometry(topW + 0.03, 0.16, topD + 0.03),
+          whiteReflectiveMat
+        );
+        topStripe.position.y = topCube.position.y + topH * 0.16;
+        hGroup.add(topStripe);
+      } else if (isCrate) {
+        const lid = new THREE.Mesh(
+          new THREE.BoxGeometry(topW + 0.04, 0.1, topD + 0.04),
+          crateTrimMat
+        );
+        lid.position.y = topCube.position.y + topH * 0.5 - 0.05;
+        lid.rotation.y = 0.14;
+        hGroup.add(lid);
+      }
     }
 
     group.add(hGroup);
@@ -337,7 +335,7 @@ export function createHazards(
   };
 }
 
-// 28 Perimeter Security Pylons with Laser Fence
+// Low-profile Realistic Steel Perimeter Posts & Safety Curb
 export function createPerimeterPylons(
   radius = 112,
   count = 28,
@@ -348,29 +346,23 @@ export function createPerimeterPylons(
 } {
   const group = new THREE.Group();
 
-  const pylonMat = new THREE.MeshStandardMaterial({
-    color: theme?.pylonColor ?? 0x090d16,
-    metalness: 0.85,
-    roughness: 0.25,
+  const postMat = new THREE.MeshStandardMaterial({
+    color: theme?.pylonColor ?? 0x334155,
+    metalness: 0.45,
+    roughness: 0.65,
   });
 
-  const accentHex = theme?.accentColor ?? 0x00f0ff;
-
-  const neonMat = new THREE.MeshBasicMaterial({
-    color: accentHex,
-    transparent: true,
-    opacity: 0.85,
+  const capMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    metalness: 0.35,
+    roughness: 0.5,
   });
 
-  const fenceLaserMat = new THREE.MeshBasicMaterial({
-    color: accentHex,
-    transparent: true,
-    opacity: 0.42,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
+  const railMat = new THREE.MeshStandardMaterial({
+    color: 0x475569,
+    metalness: 0.4,
+    roughness: 0.6,
   });
-
-  const crystals: THREE.Mesh[] = [];
 
   for (let i = 0; i < count; i++) {
     const angle = (i / count) * Math.PI * 2;
@@ -378,79 +370,57 @@ export function createPerimeterPylons(
 
     const x = Math.cos(angle) * radius;
     const z = Math.sin(angle) * radius;
-
     const nextX = Math.cos(nextAngle) * radius;
     const nextZ = Math.sin(nextAngle) * radius;
 
-    const pylon = new THREE.Group();
-    pylon.position.set(x, 0, z);
+    const post = new THREE.Group();
+    post.position.set(x, 0, z);
 
-    const footGeo = new THREE.CylinderGeometry(1.2, 1.6, 0.8, 6);
-    const foot = new THREE.Mesh(footGeo, pylonMat);
-    foot.position.y = 0.4;
-    pylon.add(foot);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 0.25, 10), postMat);
+    base.position.y = 0.125;
+    post.add(base);
 
-    const mastGeo = new THREE.BoxGeometry(0.6, 4.5, 0.6);
-    const mast = new THREE.Mesh(mastGeo, pylonMat);
-    mast.position.y = 2.8;
-    pylon.add(mast);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.5, 10), postMat);
+    pole.position.y = 0.85;
+    post.add(pole);
 
-    const stripeGeo = new THREE.BoxGeometry(0.12, 3.6, 0.62);
-    const stripe = new THREE.Mesh(stripeGeo, neonMat);
-    stripe.position.y = 2.8;
-    pylon.add(stripe);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.16, 10), capMat);
+    cap.position.y = 1.65;
+    post.add(cap);
 
-    const crystalGeo = new THREE.OctahedronGeometry(0.4, 0);
-    const crystal = new THREE.Mesh(crystalGeo, neonMat);
-    crystal.position.y = 5.2;
-    pylon.add(crystal);
-    crystals.push(crystal);
-
-    group.add(pylon);
+    group.add(post);
 
     const dist = Math.hypot(nextX - x, nextZ - z);
     const midX = (x + nextX) / 2;
     const midZ = (z + nextZ) / 2;
-
-    const fenceGeo = new THREE.PlaneGeometry(dist, 1.2);
-    const fence = new THREE.Mesh(fenceGeo, fenceLaserMat);
-    fence.position.set(midX, 2.5, midZ);
-    fence.rotation.y = -Math.atan2(nextZ - z, nextX - x);
-    group.add(fence);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(dist, 0.1, 0.08), railMat);
+    rail.position.set(midX, 1.15, midZ);
+    rail.rotation.y = -Math.atan2(nextZ - z, nextX - x);
+    group.add(rail);
   }
 
   return {
     group,
-    update: (time: number) => {
-      crystals.forEach((c, idx) => {
-        c.rotation.y = time * 1.5 + idx * 0.2;
-        c.position.y = 5.2 + Math.sin(time * 3 + idx) * 0.12;
-      });
-      fenceLaserMat.opacity = 0.3 + Math.sin(time * 2.5) * 0.12;
-    },
+    update: (_time: number) => {},
   };
 }
 
-// Directional Runway Guide Beacons connecting Central Pad to Monoliths
-export function createRunwayBeacons(accentColor = 0x00f0ff): {
+// Clean Lab Floor Guide Tapes connecting Central Pad to the 4 Axis Stations
+export function createRunwayBeacons(accentColor = 0x94a3b8): {
   group: THREE.Group;
   update: (time: number) => void;
 } {
   const group = new THREE.Group();
 
-  const baseColor = new THREE.Color(accentColor);
-  const beaconGeo = new THREE.CylinderGeometry(0.2, 0.28, 0.15, 8);
-  const beaconMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    metalness: 0.85,
-    roughness: 0.35,
-  });
-
-  const lensGeo = new THREE.SphereGeometry(0.09, 8, 8);
-  const lensMat = new THREE.MeshBasicMaterial({
+  const tapeMat = new THREE.MeshBasicMaterial({
     color: accentColor,
+    transparent: true,
+    opacity: 0.28,
+    side: THREE.DoubleSide,
+    depthWrite: false,
   });
 
+  const stripGeo = new THREE.PlaneGeometry(0.28, 2.2);
   const directions = [
     [0, -1],
     [1, 0],
@@ -459,27 +429,19 @@ export function createRunwayBeacons(accentColor = 0x00f0ff): {
   ];
 
   directions.forEach(([dx, dz]) => {
-    for (let dist = 10; dist <= 55; dist += 5) {
-      const b = new THREE.Group();
-      b.position.set(dx * dist, 0.08, dz * dist);
-
-      const base = new THREE.Mesh(beaconGeo, beaconMat);
-      b.add(base);
-
-      const lens = new THREE.Mesh(lensGeo, lensMat);
-      lens.position.y = 0.12;
-      b.add(lens);
-
-      group.add(b);
+    const rotY = Math.atan2(dx, dz);
+    for (let dist = 12; dist <= 52; dist += 6) {
+      const strip = new THREE.Mesh(stripGeo, tapeMat);
+      strip.rotation.x = -Math.PI / 2;
+      strip.rotation.z = rotY;
+      strip.position.set(dx * dist, 0.03, dz * dist);
+      group.add(strip);
     }
   });
 
   return {
     group,
-    update: (time: number) => {
-      const pulse = 0.72 + Math.sin(time * 4) * 0.28;
-      lensMat.color.copy(baseColor).multiplyScalar(pulse);
-    },
+    update: (_time: number) => {},
   };
 }
 
@@ -1071,7 +1033,7 @@ export function createMissionCourse(): {
     group.add(cap);
   });
 
-  // 4. MISSION POINT (Golden target pad + rotating diamond beacon at [36, 62])
+  // 4. MISSION POINT (Realistic calibration cone + pad at [36, 62])
   const [mx, mz] = MISSION_WAYPOINTS.missionPoint;
   const missionMat = createGate(
     mx + 5.5,
@@ -1086,20 +1048,20 @@ export function createMissionCourse(): {
   const missionPadMat = new THREE.MeshBasicMaterial({
     color: 0xeab308,
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.65,
     side: THREE.DoubleSide,
   });
-  const missionOuterRing = new THREE.Mesh(new THREE.RingGeometry(3.2, 3.8, 36), missionPadMat);
+  const missionOuterRing = new THREE.Mesh(new THREE.RingGeometry(3.0, 3.5, 36), missionPadMat);
   missionOuterRing.rotation.x = -Math.PI / 2;
   missionOuterRing.position.set(mx, 0.05, mz);
   group.add(missionOuterRing);
 
   const missionInnerPad = new THREE.Mesh(
-    new THREE.CircleGeometry(2.4, 32),
+    new THREE.CircleGeometry(2.2, 32),
     new THREE.MeshBasicMaterial({
       color: 0xfacc15,
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.16,
       side: THREE.DoubleSide,
     })
   );
@@ -1108,26 +1070,21 @@ export function createMissionCourse(): {
   group.add(missionInnerPad);
 
   const missionCrystalMat = new THREE.MeshStandardMaterial({
-    color: 0xfacc15,
-    emissive: 0xeab308,
-    emissiveIntensity: 0.9,
-    metalness: 0.2,
-    roughness: 0.15,
+    color: 0xeab308,
+    metalness: 0.15,
+    roughness: 0.45,
   });
-  const missionCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(1.15, 0), missionCrystalMat);
-  missionCrystal.position.set(mx, 2.8, mz);
+  // Physical lab traffic cone marker (no floating crystal or vertical laser sky beam)
+  const missionCrystal = new THREE.Mesh(new THREE.ConeGeometry(0.65, 1.5, 16), missionCrystalMat);
+  missionCrystal.position.set(mx, 0.75, mz);
   group.add(missionCrystal);
 
   const missionBeamMat = new THREE.MeshBasicMaterial({
     color: 0xfacc15,
     transparent: true,
-    opacity: 0.22,
-    blending: THREE.AdditiveBlending,
+    opacity: 0.0,
     depthWrite: false,
   });
-  const missionBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.9, 18, 12), missionBeamMat);
-  missionBeam.position.set(mx, 9, mz);
-  group.add(missionBeam);
 
   // 5. FINISH (Return lane + South finish gate at [0, 8])
   const finishMat = createGate(
@@ -1149,60 +1106,41 @@ export function createMissionCourse(): {
   addTrackPath([MISSION_WAYPOINTS.missionPoint, ...MISSION_WAYPOINTS.finishReturnPath], 0x4ade80, returnTrackMat);
 
   let currentStageIdx = 0;
-  let isCompleted = false;
 
   return {
     group,
     setActiveStage: (stageIdx: number, completed: boolean) => {
       currentStageIdx = stageIdx;
-      isCompleted = completed;
 
-      // Emphasize active stage gate & tracks
       stageMaterials.forEach((mat, idx) => {
         if (completed) {
-          mat.opacity = 0.95;
+          mat.opacity = 0.9;
         } else if (idx === stageIdx) {
           mat.opacity = 1.0;
         } else if (idx < stageIdx) {
-          mat.opacity = 0.55;
+          mat.opacity = 0.5;
         } else {
-          mat.opacity = 0.72;
+          mat.opacity = 0.68;
         }
       });
 
-      navTrackMat.opacity = stageIdx === 1 ? 0.55 : 0.28;
-      redZoneMat.opacity = stageIdx === 2 ? 0.65 : 0.35;
-      returnTrackMat.opacity = stageIdx >= 4 ? 0.52 : 0.24;
+      navTrackMat.opacity = stageIdx === 1 ? 0.5 : 0.24;
+      redZoneMat.opacity = stageIdx === 2 ? 0.6 : 0.32;
+      returnTrackMat.opacity = stageIdx >= 4 ? 0.48 : 0.22;
 
-      if (stageIdx >= 4 || completed) {
-        missionCrystalMat.color.setHex(0x4ade80);
-        missionCrystalMat.emissive.setHex(0x22c55e);
-        missionBeamMat.color.setHex(0x4ade80);
-      } else {
-        missionCrystalMat.color.setHex(0xfacc15);
-        missionCrystalMat.emissive.setHex(0xeab308);
-        missionBeamMat.color.setHex(0xfacc15);
-      }
+      missionCrystalMat.color.setHex(stageIdx >= 4 || completed ? 0x22c55e : 0xeab308);
 
-      // Keep unused ref explicit for TS strictness
       void startMat;
       void navMat;
       void obsMat;
       void missionMat;
       void finishMat;
+      void missionBeamMat;
+      void currentStageIdx;
     },
     update: (time: number) => {
-      missionCrystal.rotation.y = time * 1.8;
-      missionCrystal.position.y = 2.7 + Math.sin(time * 2.5) * 0.3;
-      missionOuterRing.rotation.z = time * 0.45;
-      missionBeamMat.opacity = isCompleted
-        ? 0.32
-        : currentStageIdx === 3
-        ? 0.26 + Math.sin(time * 4) * 0.1
-        : 0.16;
-
       chevrons.forEach((c) => {
-        const wave = 0.4 + 0.55 * (0.5 + 0.5 * Math.sin(time * 3.6 - c.phase));
+        const wave = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(time * 3.0 - c.phase));
         c.mat.opacity = wave;
       });
     },
@@ -2260,6 +2198,241 @@ export function createCodePathVisualizer(): {
   };
 }
 
+export interface AprilTagStationEntity {
+  id: number;
+  label: string;
+  accentHex: string;
+  x: number;
+  z: number;
+  visited: boolean;
+  group: THREE.Group;
+  boardPivot: THREE.Group;
+  ringMesh: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
+  beaconMat: THREE.MeshStandardMaterial;
+}
 
+export function createAprilTagStationsSystem() {
+  const rootGroup = new THREE.Group();
+  const pickTargets: THREE.Object3D[] = [];
+  const stations: AprilTagStationEntity[] = [];
 
+  const steelBaseMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    metalness: 0.65,
+    roughness: 0.42,
+  });
+  const aluminumMat = new THREE.MeshStandardMaterial({
+    color: 0xcbd5e1,
+    metalness: 0.78,
+    roughness: 0.3,
+  });
+  const boardEdgeMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    metalness: 0.55,
+    roughness: 0.4,
+  });
 
+  const baseGeo = new THREE.CylinderGeometry(0.9, 1.02, 0.14, 24);
+  const collarGeo = new THREE.CylinderGeometry(0.24, 0.3, 0.14, 16);
+  const postGeo = new THREE.CylinderGeometry(0.085, 0.085, 2.05, 14);
+  const bracketGeo = new THREE.BoxGeometry(1.45, 0.12, 0.16);
+  const backingGeo = new THREE.BoxGeometry(1.94, 2.18, 0.1);
+  const faceGeo = new THREE.PlaneGeometry(1.86, 2.1);
+  const beaconGeo = new THREE.SphereGeometry(0.11, 16, 12);
+  const ringGeo = new THREE.RingGeometry(1.18, 1.4, 36);
+
+  for (const cfg of APRILTAG_STATIONS) {
+    const group = new THREE.Group();
+    group.position.set(cfg.initialPos[0], 0, cfg.initialPos[1]);
+
+    const boardPivot = new THREE.Group();
+    // Initially orient board to face world center (0, 0)
+    boardPivot.rotation.y = Math.atan2(-cfg.initialPos[0], -cfg.initialPos[1]);
+    group.add(boardPivot);
+
+    const base = new THREE.Mesh(baseGeo, steelBaseMat);
+    base.position.y = 0.07;
+    boardPivot.add(base);
+
+    const collar = new THREE.Mesh(collarGeo, aluminumMat);
+    collar.position.y = 0.21;
+    boardPivot.add(collar);
+
+    const post = new THREE.Mesh(postGeo, aluminumMat);
+    post.position.y = 1.16;
+    boardPivot.add(post);
+
+    const bracket = new THREE.Mesh(bracketGeo, steelBaseMat);
+    bracket.position.y = 1.56;
+    boardPivot.add(bracket);
+
+    const backing = new THREE.Mesh(backingGeo, boardEdgeMat);
+    backing.position.y = 1.72;
+    boardPivot.add(backing);
+
+    const tagTex = createAprilTagBoardTexture(cfg.id, cfg.matrix, cfg.accentHex);
+    const faceMat = new THREE.MeshStandardMaterial({
+      map: tagTex,
+      roughness: 0.62,
+      metalness: 0.04,
+    });
+
+    const frontFace = new THREE.Mesh(faceGeo, faceMat);
+    frontFace.position.set(0, 1.72, 0.056);
+    boardPivot.add(frontFace);
+
+    const backFace = new THREE.Mesh(faceGeo, faceMat);
+    backFace.position.set(0, 1.72, -0.056);
+    backFace.rotation.y = Math.PI;
+    boardPivot.add(backFace);
+
+    const beaconMat = new THREE.MeshStandardMaterial({
+      color: cfg.accentColor,
+      emissive: cfg.accentColor,
+      emissiveIntensity: 0.35,
+      roughness: 0.3,
+      metalness: 0.2,
+    });
+    const beacon = new THREE.Mesh(beaconGeo, beaconMat);
+    beacon.position.y = 2.92;
+    boardPivot.add(beacon);
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: cfg.accentColor,
+      transparent: true,
+      opacity: 0.32,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    ringMesh.rotation.x = -Math.PI / 2;
+    ringMesh.position.y = 0.045;
+    group.add(ringMesh);
+
+    // Tag every pickable mesh inside station so clicking/dragging anywhere on the stand works
+    boardPivot.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        obj.userData.aprilTagId = cfg.id;
+        pickTargets.push(obj);
+      }
+    });
+
+    rootGroup.add(group);
+    stations.push({
+      id: cfg.id,
+      label: cfg.label,
+      accentHex: cfg.accentHex,
+      x: cfg.initialPos[0],
+      z: cfg.initialPos[1],
+      visited: false,
+      group,
+      boardPivot,
+      ringMesh,
+      ringMat,
+      beaconMat,
+    });
+  }
+
+  // Live Camera Sightline connecting JetBot's CSI camera lens to the recognized AprilTag
+  const sightPos = new Float32Array(6);
+  const sightGeo = new THREE.BufferGeometry();
+  sightGeo.setAttribute('position', new THREE.BufferAttribute(sightPos, 3));
+  const sightMat = new THREE.LineBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.85,
+  });
+  const sightLine = new THREE.Line(sightGeo, sightMat);
+  sightLine.visible = false;
+  sightLine.frustumCulled = false;
+  rootGroup.add(sightLine);
+
+  return {
+    group: rootGroup,
+    pickTargets,
+    stations,
+    setSightline: (
+      visible: boolean,
+      fromX = 0,
+      fromY = 0.85,
+      fromZ = 0,
+      toX = 0,
+      toY = 1.72,
+      toZ = 0,
+      colorHex = 0x38bdf8
+    ) => {
+      sightLine.visible = visible;
+      if (!visible) return;
+      const arr = (sightGeo.attributes.position as THREE.BufferAttribute).array as Float32Array;
+      arr[0] = fromX;
+      arr[1] = fromY;
+      arr[2] = fromZ;
+      arr[3] = toX;
+      arr[4] = toY;
+      arr[5] = toZ;
+      (sightGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      sightMat.color.setHex(colorHex);
+    },
+    updateVisuals: (
+      time: number,
+      targetTagId: number | null,
+      detectedTagId: number | null,
+      draggingTagId: number | null,
+      isAprilTagActive: boolean,
+      roverX: number,
+      roverZ: number
+    ) => {
+      for (const st of stations) {
+        st.group.position.set(st.x, 0, st.z);
+
+        // Smoothly orient sign face toward the rover so the tag remains readable from any approach
+        const desiredYaw = Math.atan2(roverX - st.x, roverZ - st.z);
+        const diff = ((desiredYaw - st.boardPivot.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        st.boardPivot.rotation.y += diff * 0.08;
+
+        const isDragged = draggingTagId === st.id;
+        const isDetected = detectedTagId === st.id;
+        const isTarget = isAprilTagActive && targetTagId === st.id;
+
+        if (isDragged) {
+          st.ringMat.color.setHex(0xffffff);
+          st.ringMat.opacity = 0.88;
+          st.ringMesh.scale.setScalar(1.22 + Math.sin(time * 8) * 0.06);
+          st.beaconMat.color.setHex(0x38bdf8);
+          st.beaconMat.emissive.setHex(0x38bdf8);
+          st.beaconMat.emissiveIntensity = 1.1;
+          st.group.position.y = 0.25;
+        } else if (isDetected) {
+          st.ringMat.color.setHex(0x38bdf8);
+          st.ringMat.opacity = 0.8;
+          st.ringMesh.scale.setScalar(1.08 + Math.sin(time * 6) * 0.08);
+          st.beaconMat.color.setHex(0x38bdf8);
+          st.beaconMat.emissive.setHex(0x38bdf8);
+          st.beaconMat.emissiveIntensity = 0.95;
+        } else if (isTarget) {
+          st.ringMat.color.setHex(0xfbbf24);
+          st.ringMat.opacity = 0.65;
+          st.ringMesh.scale.setScalar(1.0 + Math.sin(time * 4.5) * 0.08);
+          st.beaconMat.color.setHex(0xfbbf24);
+          st.beaconMat.emissive.setHex(0xfbbf24);
+          st.beaconMat.emissiveIntensity = 0.8;
+        } else if (st.visited) {
+          st.ringMat.color.setHex(0x10b981);
+          st.ringMat.opacity = 0.45;
+          st.ringMesh.scale.setScalar(1.0);
+          st.beaconMat.color.setHex(0x10b981);
+          st.beaconMat.emissive.setHex(0x10b981);
+          st.beaconMat.emissiveIntensity = 0.6;
+        } else {
+          st.ringMat.color.setHex(APRILTAG_STATIONS[st.id].accentColor);
+          st.ringMat.opacity = 0.28;
+          st.ringMesh.scale.setScalar(1.0);
+          st.beaconMat.color.setHex(APRILTAG_STATIONS[st.id].accentColor);
+          st.beaconMat.emissive.setHex(APRILTAG_STATIONS[st.id].accentColor);
+          st.beaconMat.emissiveIntensity = 0.35;
+        }
+      }
+    },
+  };
+}

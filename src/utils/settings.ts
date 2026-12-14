@@ -39,7 +39,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
   graphicsQuality: 'high',
   shadows: false,
-  ambientParticles: true,
+  ambientParticles: false,
   lidarScanRing: true,
   headlights: true,
 

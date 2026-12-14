@@ -1,4 +1,8 @@
 import { GameEngine } from '../three/GameEngine';
+import {
+  isPythonRobotScript,
+  executeAprilTagPythonScript,
+} from './apriltagPythonRunner';
 
 export interface RobotScriptController {
   stop: () => void;
@@ -251,8 +255,16 @@ export function runRobotScript(
 
   (async () => {
     try {
-      const fn = new AsyncFunction('robot', 'sleep', 'log', code);
-      await fn(robot, sleep, log);
+      if (isPythonRobotScript(code)) {
+        await executeAprilTagPythonScript(code, engine, {
+          sleep,
+          isCancelled: () => cancelled,
+          log,
+        });
+      } else {
+        const fn = new AsyncFunction('robot', 'sleep', 'log', code);
+        await fn(robot, sleep, log);
+      }
       if (!cancelled) {
         engine.clearAutoControl();
         engine.stopCodePathRecording();

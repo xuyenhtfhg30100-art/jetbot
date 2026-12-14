@@ -18,6 +18,7 @@ import { MiniCameraOverlay } from './components/MiniCameraOverlay';
 import { soundManager } from './audio/SoundEffects';
 import { JETBOT_PARTS } from './data/jetbotParts';
 import { MissionProgressState } from './data/missionCourse';
+import { AprilTagTelemetry } from './data/aprilTags';
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -37,8 +38,10 @@ export default function App() {
   const [hoveredPart, setHoveredPart] = useState<{ id: string; x: number; y: number } | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isCodeOpen, setIsCodeOpen] = useState(false);
+  const [autoRunAprilTagSeq, setAutoRunAprilTagSeq] = useState(0);
   const [isScriptRunning, setIsScriptRunning] = useState(false);
   const [isRadarVisible, setIsRadarVisible] = useState(true);
+  const [aprilTagTelemetry, setAprilTagTelemetry] = useState<AprilTagTelemetry | null>(null);
   const [missionProgress, setMissionProgress] = useState<MissionProgressState>({
     activeStageIndex: 0,
     completed: false,
@@ -127,6 +130,9 @@ export default function App() {
       },
       onMissionProgressChange: (progress) => {
         setMissionProgress(progress);
+      },
+      onAprilTagTelemetryChange: (telemetry) => {
+        setAprilTagTelemetry(telemetry);
       },
       onToggleSettings: () => {
         setIsSettingsOpen((prev) => !prev);
@@ -282,6 +288,19 @@ export default function App() {
     engineRef.current?.setAutopilotMode('collect');
   }, [handleStartGame]);
 
+  const handleStartAprilTagFromTitle = useCallback(() => {
+    handleStartGame();
+    engineRef.current?.startAprilTagAutopilot(0);
+  }, [handleStartGame]);
+
+  const handleSelectAprilTagTarget = useCallback((tagId: number) => {
+    engineRef.current?.selectAprilTagTarget(tagId);
+  }, []);
+
+  const handleResetAprilTagStations = useCallback(() => {
+    engineRef.current?.resetAprilTagStations();
+  }, []);
+
   const handleToggleCode = useCallback(() => {
     setIsCodeOpen((prev) => !prev);
   }, []);
@@ -295,6 +314,12 @@ export default function App() {
       soundManager.startAmbientCyberMusic();
     }
   }, []);
+
+  const handleRunAprilTagPython = useCallback(() => {
+    handleEnsurePlayingForCode();
+    setIsCodeOpen(true);
+    setAutoRunAprilTagSeq((seq) => seq + 1);
+  }, [handleEnsurePlayingForCode]);
 
   // Global KeyK shortcut to toggle Autonomous Code drawer
   useEffect(() => {
@@ -342,6 +367,8 @@ export default function App() {
           onOpenSettings={() => setIsSettingsOpen(true)}
           onOpenCode={handleOpenCodeFromTitle}
           onStartAutopilot={handleStartAutopilotFromTitle}
+          onStartAprilTag={handleStartAprilTagFromTitle}
+          onUiVisibilityChange={setIsRadarVisible}
         />
       )}
 
@@ -360,6 +387,10 @@ export default function App() {
           autopilotSpeedPhase={autopilotSpeedPhase}
           onToggleAutopilot={handleToggleAutopilot}
           onSelectAutopilotMode={handleSelectAutopilotMode}
+          aprilTagTelemetry={aprilTagTelemetry}
+          onSelectAprilTagTarget={handleSelectAprilTagTarget}
+          onResetAprilTagStations={handleResetAprilTagStations}
+          onRunAprilTagPython={handleRunAprilTagPython}
           missionProgress={missionProgress}
           onStartMission={handleStartMission}
           onResetMission={handleResetMission}
@@ -426,7 +457,7 @@ export default function App() {
         if (!part) return null;
         return (
           <div
-            className="fixed z-40 pointer-events-none px-3 py-1.5 rounded-lg bg-slate-950/85 backdrop-blur-md border border-white/15 shadow-lg text-xs"
+            className="fixed z-40 pointer-events-none px-3 py-1.5 rounded-lg bg-slate-950/45 backdrop-blur-md border border-white/15 shadow-lg text-xs"
             style={{
               left: Math.min(window.innerWidth - 220, hoveredPart.x + 14),
               top: Math.max(12, hoveredPart.y - 36),
@@ -438,7 +469,6 @@ export default function App() {
               </span>
               {part.shortName}
             </div>
-            <div className="text-[10px] text-slate-400">Bấm để xem thông tin</div>
           </div>
         );
       })()}
@@ -464,6 +494,7 @@ export default function App() {
         engine={engineRef.current}
         stats={stats}
         shouldStop={isExploded || gameState === 'gameover'}
+        autoRunAprilTagSeq={autoRunAprilTagSeq}
         onClose={() => setIsCodeOpen(false)}
         onEnsurePlaying={handleEnsurePlayingForCode}
         onRunningChange={setIsScriptRunning}
@@ -474,6 +505,7 @@ export default function App() {
         engine={engineRef.current}
         visible={
           (gameState === 'playing' || gameState === 'title') &&
+          isRadarVisible &&
           !isExploded &&
           !isSpecsOpen &&
           !isDossierOpen &&
@@ -481,6 +513,8 @@ export default function App() {
         }
         hasBottomRadar={gameState === 'playing' && isRadarVisible}
         isCodeOpen={isCodeOpen}
+        detectedTagId={aprilTagTelemetry?.detectedTagId ?? null}
+        detectedDistance={aprilTagTelemetry?.detectedDistance ?? null}
       />
 
       {/* System Settings & Customization Modal */}

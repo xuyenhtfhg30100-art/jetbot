@@ -159,27 +159,26 @@ export const JetBotExplodedModal: React.FC<JetBotExplodedModalProps> = ({
       {/* Slim Minimal Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 w-full pointer-events-auto">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2 bg-slate-950/65 backdrop-blur-md border border-white/10 rounded-xl px-3 py-1.5">
-            <div className="w-2 h-2 rounded-full bg-emerald-400" />
+          <div className="flex items-center gap-2 bg-slate-950/30 backdrop-blur-md border border-white/12 rounded-xl px-3 py-1.5">
             <span className="font-display font-semibold text-white text-xs sm:text-sm">
               Cấu tạo JetBot
             </span>
-            <span className="text-slate-600 text-xs">·</span>
-            <span className="text-xs text-slate-400 tabular-nums">
+            <span className="text-slate-500 text-xs">·</span>
+            <span className="text-xs text-slate-300 tabular-nums">
               {currentIndex + 1}/{JETBOT_PARTS.length}
             </span>
           </div>
 
           {/* Segmented Mode Selector: All Parts vs Single Part */}
-          <div className="flex items-center gap-1 bg-slate-950/65 backdrop-blur-md border border-white/10 rounded-xl p-1">
+          <div className="flex items-center gap-1 bg-slate-950/30 backdrop-blur-md border border-white/12 rounded-xl p-1">
             <button
               onClick={() => onChangeExplodeMode('all')}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
                 explodeMode === 'all'
-                  ? 'bg-white/15 text-white'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-white/20 text-white'
+                  : 'text-slate-300 hover:text-white'
               }`}
-              title="Tách đồng thời cả 12 bộ phận"
+              title="Tách toàn bộ"
             >
               Tách toàn bộ
             </button>
@@ -188,9 +187,9 @@ export const JetBotExplodedModal: React.FC<JetBotExplodedModalProps> = ({
               className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
                 explodeMode === 'single'
                   ? 'bg-emerald-500 text-slate-950'
-                  : 'text-slate-400 hover:text-slate-200'
+                  : 'text-slate-300 hover:text-white'
               }`}
-              title="Chỉ tách riêng bộ phận đang chọn"
+              title="Từng phần"
             >
               Từng phần
             </button>
@@ -200,13 +199,13 @@ export const JetBotExplodedModal: React.FC<JetBotExplodedModalProps> = ({
         <div className="flex items-center gap-1.5">
           <button
             onClick={handleToggleMute}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950/65 backdrop-blur-md border border-white/10 text-xs text-slate-200 hover:bg-white/10 transition-colors"
-            title="Bật / Tắt giọng thuyết minh [M]"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950/30 backdrop-blur-md border border-white/12 text-xs text-slate-200 hover:bg-white/10 transition-colors"
+            title="Bật / Tắt giọng thuyết minh"
           >
             {isMuted ? (
               <VolumeX className="w-3.5 h-3.5 text-rose-400" />
             ) : (
-              <Volume2 className={`w-3.5 h-3.5 ${isSpeaking ? 'text-emerald-400 animate-pulse' : 'text-slate-300'}`} />
+              <Volume2 className={`w-3.5 h-3.5 ${isSpeaking ? 'text-emerald-400' : 'text-slate-200'}`} />
             )}
             <span className="hidden sm:inline text-[11px]">
               {isMuted ? 'Tắt tiếng' : 'Thuyết minh'}
@@ -215,17 +214,17 @@ export const JetBotExplodedModal: React.FC<JetBotExplodedModalProps> = ({
 
           <button
             onClick={onClose}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-slate-950 hover:bg-slate-200 font-semibold text-xs transition-colors shadow-lg"
-            title="Thu gọn lại [P]"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/90 text-slate-950 hover:bg-white font-semibold text-xs transition-colors shadow-lg"
+            title="Thu gọn"
           >
             <X className="w-3.5 h-3.5" />
-            <span>Thu gọn [P]</span>
+            <span>Thu gọn</span>
           </button>
         </div>
       </div>
 
       {/* Minimalist Right Part List */}
-      <div className="self-end pointer-events-auto my-auto hidden md:flex flex-col gap-1 bg-slate-950/60 backdrop-blur-md border border-white/10 rounded-xl p-1.5 max-h-[58vh] overflow-y-auto">
+      <div className="self-end pointer-events-auto my-auto hidden md:flex flex-col gap-1 bg-slate-950/30 backdrop-blur-md border border-white/12 rounded-xl p-1.5 max-h-[58vh] overflow-y-auto">
         {JETBOT_PARTS.map((part, idx) => {
           const isActive = part.id === currentPart.id;
           return (
@@ -234,8 +233,8 @@ export const JetBotExplodedModal: React.FC<JetBotExplodedModalProps> = ({
               onClick={() => onSelectPart(part.id)}
               className={`w-full text-left px-2 py-1 rounded-lg text-[11px] flex items-center gap-2 transition-colors ${
                 isActive
-                  ? 'bg-white/15 text-white font-medium'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+                  ? 'bg-white/20 text-white font-medium'
+                  : 'text-slate-300 hover:text-white hover:bg-white/10'
               }`}
             >
               <img
@@ -243,7 +242,7 @@ export const JetBotExplodedModal: React.FC<JetBotExplodedModalProps> = ({
                 alt={part.shortName}
                 className="w-6 h-6 rounded bg-white p-0.5 object-contain shrink-0 border border-white/15"
               />
-              <span className={`text-[10px] tabular-nums shrink-0 ${isActive ? 'text-emerald-400' : 'text-slate-500'}`}>
+              <span className={`text-[10px] tabular-nums shrink-0 ${isActive ? 'text-emerald-400' : 'text-slate-400'}`}>
                 {String(idx + 1).padStart(2, '0')}
               </span>
               <span className="truncate max-w-[128px]">{part.shortName}</span>
@@ -253,7 +252,7 @@ export const JetBotExplodedModal: React.FC<JetBotExplodedModalProps> = ({
       </div>
 
       {/* Compact Bottom Narration & Distance Card */}
-      <div className="w-full max-w-lg mx-auto pointer-events-auto bg-slate-950/75 backdrop-blur-xl border border-white/10 rounded-xl px-3.5 py-2.5 shadow-2xl space-y-2">
+      <div className="w-full max-w-lg mx-auto pointer-events-auto bg-slate-950/40 backdrop-blur-xl border border-white/15 rounded-xl px-3.5 py-2.5 shadow-2xl space-y-2">
         {/* Compact Sliders Strip */}
         <div className="grid grid-cols-2 gap-3 pb-2 border-b border-white/10">
           <div className="flex items-center gap-1.5">

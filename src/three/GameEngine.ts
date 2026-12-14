@@ -23,6 +23,7 @@ import {
   createCodePathVisualizer,
   createXpOrbsSystem,
   createLidar360ScannerRing,
+  createAprilTagStationsSystem,
   disposeObjectTree,
 } from './models/WorldProps';
 import { ParticleSystem } from './ParticleSystem';
@@ -33,6 +34,11 @@ import {
   MISSION_WAYPOINTS,
   MissionProgressState,
 } from '../data/missionCourse';
+import {
+  APRILTAG_STATIONS,
+  AprilTagPhase,
+  AprilTagTelemetry,
+} from '../data/aprilTags';
 import {
   ObstacleBox,
   buildObstacleBoxes,
@@ -56,7 +62,7 @@ const _rendererSize = new THREE.Vector2();
 const _miniCamTarget = new THREE.Vector3();
 
 export type CameraMode = 'chase' | 'fpv' | 'top' | 'underside' | 'inspect';
-export type AutopilotMode = 'off' | 'mission' | 'collect' | 'patrol' | 'avoid';
+export type AutopilotMode = 'off' | 'apriltag' | 'mission' | 'collect' | 'patrol' | 'avoid';
 
 export interface GameEngineCallbacks {
   onStatsUpdate: (stats: RoverStats) => void;
@@ -73,6 +79,7 @@ export interface GameEngineCallbacks {
   onAutopilotSpeedStateChange?: (phase: string | null) => void;
   onAutoSpamXpChange?: (active: boolean) => void;
   onMissionProgressChange?: (state: MissionProgressState) => void;
+  onAprilTagTelemetryChange?: (telemetry: AprilTagTelemetry) => void;
   onToggleSettings?: () => void;
 }
 
@@ -102,6 +109,7 @@ export class GameEngine {
   private isCodePathRecording = false;
   private xpOrbsSystem!: ReturnType<typeof createXpOrbsSystem>;
   private lidar360Ring!: ReturnType<typeof createLidar360ScannerRing>;
+  private aprilTagSystem!: ReturnType<typeof createAprilTagStationsSystem>;
   private particleSystem!: ParticleSystem;
   private dirLight!: THREE.DirectionalLight;
   private hemiLight!: THREE.HemisphereLight;
@@ -227,6 +235,28 @@ export class GameEngine {
   private progressAnchorX = 0;
   private progressAnchorZ = 0;
   private progressCheckTimer = 0;
+
+  // Interactive 4-Station AprilTag Recognition & Drag-and-Drop State
+  private draggedTagId: number | null = null;
+  private hoveredTagId: number | null = null;
+  private dragGroundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private dragIntersection = new THREE.Vector3();
+  private dragOffsetX = 0;
+  private dragOffsetZ = 0;
+  private aprilTagTargetId = 0;
+  private aprilTagDetectedId: number | null = null;
+  private aprilTagDetectedDist: number | null = null;
+  private aprilTagScanHoldTimer = 0;
+  private aprilTagLoops = 0;
+  private aprilTagRerouteTimer = 0;
+  private lastAprilTagEmitMs = 0;
+  private aprilTagMovedSeq = 0;
+  private lastMovedAprilTagId: number | null = null;
+  private pythonAprilTagOverride: {
+    active: boolean;
+    targetTagId: number | null;
+    phase?: AprilTagPhase;
+  } = { active: false, targetTagId: null };
 
   // Sectors Definition
   public sectors: TechSector[] = [
@@ -395,12 +425,12 @@ export class GameEngine {
     this.scene.add(calibPad);
 
     // Outer horizon perimeter boundary ring
-    const borderGeo = new THREE.RingGeometry(110, 114, 48);
+    const borderGeo = new THREE.RingGeometry(110, 113, 64);
     const borderMat = new THREE.MeshBasicMaterial({
-      color: 0x00f0ff,
+      color: 0x94a3b8,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.22,
     });
     this.borderMat = borderMat;
     const border = new THREE.Mesh(borderGeo, borderMat);
@@ -433,6 +463,9 @@ export class GameEngine {
 
     this.codePathViz = createCodePathVisualizer();
     this.scene.add(this.codePathViz.group);
+
+    this.aprilTagSystem = createAprilTagStationsSystem();
+    this.scene.add(this.aprilTagSystem.group);
 
     this.applyMapTheme(this.currentSettings.mapId);
 
@@ -734,9 +767,29 @@ export class GameEngine {
       this.isScanning = false;
     });
 
-    // Pointer Drag, Universal Click-to-Inspect Part (Raycasting), Hover Highlight & Zoom
+    // Pointer Drag, Draggable AprilTag Stations, Click-to-Inspect Part, Hover Highlight & Zoom
     window.addEventListener('pointerdown', (e) => {
       if (e.target === this.renderer.domElement) {
+        if (!this.isExplodedMode) {
+          const hitTagId = this.pickAprilTagAtClientPos(e.clientX, e.clientY);
+          if (hitTagId !== null) {
+            this.draggedTagId = hitTagId;
+            this.isCanvasPointerDown = false;
+            this.isPointerDragging = false;
+            const st = this.aprilTagSystem.stations[hitTagId];
+            if (st && this.raycaster.ray.intersectPlane(this.dragGroundPlane, this.dragIntersection)) {
+              this.dragOffsetX = st.x - this.dragIntersection.x;
+              this.dragOffsetZ = st.z - this.dragIntersection.z;
+            } else {
+              this.dragOffsetX = 0;
+              this.dragOffsetZ = 0;
+            }
+            this.renderer.domElement.style.cursor = 'grabbing';
+            this.emitAprilTagTelemetry(true);
+            return;
+          }
+        }
+
         this.isCanvasPointerDown = true;
         this.pointerDownX = e.clientX;
         this.pointerDownY = e.clientY;
@@ -749,6 +802,56 @@ export class GameEngine {
     });
 
     window.addEventListener('pointermove', (e) => {
+      if (this.draggedTagId !== null && this.aprilTagSystem) {
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        this.pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        this.pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+
+        if (this.raycaster.ray.intersectPlane(this.dragGroundPlane, this.dragIntersection)) {
+          let nx = this.dragIntersection.x + this.dragOffsetX;
+          let nz = this.dragIntersection.z + this.dragOffsetZ;
+
+          // Keep inside playable arena
+          const r = Math.hypot(nx, nz);
+          if (r > 82) {
+            nx *= 82 / r;
+            nz *= 82 / r;
+          }
+
+          // Keep clear of rover chassis
+          const dxR = nx - this.roverPos.x;
+          const dzR = nz - this.roverPos.z;
+          const dR = Math.hypot(dxR, dzR);
+          if (dR < 3.4) {
+            const ang = dR > 0.01 ? Math.atan2(dzR, dxR) : 0;
+            nx = this.roverPos.x + Math.cos(ang) * 3.4;
+            nz = this.roverPos.z + Math.sin(ang) * 3.4;
+          }
+
+          // Keep clear of other AprilTag stations
+          for (const other of this.aprilTagSystem.stations) {
+            if (other.id === this.draggedTagId) continue;
+            const dxO = nx - other.x;
+            const dzO = nz - other.z;
+            const dO = Math.hypot(dxO, dzO);
+            if (dO < 3.2) {
+              const ang = dO > 0.01 ? Math.atan2(dzO, dxO) : other.id;
+              nx = other.x + Math.cos(ang) * 3.2;
+              nz = other.z + Math.sin(ang) * 3.2;
+            }
+          }
+
+          const st = this.aprilTagSystem.stations[this.draggedTagId];
+          if (st && Math.hypot(nx - st.x, nz - st.z) > 0.12) {
+            st.x = nx;
+            st.z = nz;
+            this.onAprilTagMoved(st.id);
+          }
+        }
+        return;
+      }
+
       if (this.isPointerDragging && (this.cameraMode === 'inspect' || this.isExplodedMode)) {
         const dx = e.clientX - this.lastPointerX;
         const dy = e.clientY - this.lastPointerY;
@@ -761,10 +864,11 @@ export class GameEngine {
         return;
       }
 
-      // Hover detection over 3D JetBot parts (throttled ~25fps)
+      // Hover detection over 3D JetBot parts & AprilTag boards (throttled ~25fps)
       if (e.target !== this.renderer.domElement) {
-        if (this.hoveredPartId !== null) {
+        if (this.hoveredPartId !== null || this.hoveredTagId !== null) {
           this.hoveredPartId = null;
+          this.hoveredTagId = null;
           this.rover?.setHoveredPart(null);
           this.callbacks.onHoverPartChange?.(null, 0, 0);
         }
@@ -774,14 +878,19 @@ export class GameEngine {
       const now = performance.now();
       if (now - this.lastHoverCheckMs >= 40) {
         this.lastHoverCheckMs = now;
-        const hitPart = this.pickPartAtClientPos(e.clientX, e.clientY);
+        const hitTag = !this.isExplodedMode ? this.pickAprilTagAtClientPos(e.clientX, e.clientY) : null;
+        this.hoveredTagId = hitTag;
+        const hitPart = hitTag === null ? this.pickPartAtClientPos(e.clientX, e.clientY) : null;
         this.hoveredPartId = hitPart;
         this.rover?.setHoveredPart(hitPart);
-        this.renderer.domElement.style.cursor = hitPart
-          ? 'pointer'
-          : this.isExplodedMode || this.cameraMode === 'inspect'
-          ? 'grab'
-          : 'default';
+        this.renderer.domElement.style.cursor =
+          hitTag !== null
+            ? 'grab'
+            : hitPart
+            ? 'pointer'
+            : this.isExplodedMode || this.cameraMode === 'inspect'
+            ? 'grab'
+            : 'default';
         this.callbacks.onHoverPartChange?.(hitPart, e.clientX, e.clientY);
       } else if (this.hoveredPartId) {
         this.callbacks.onHoverPartChange?.(this.hoveredPartId, e.clientX, e.clientY);
@@ -789,6 +898,15 @@ export class GameEngine {
     });
 
     window.addEventListener('pointerup', (e) => {
+      if (this.draggedTagId !== null) {
+        const releasedId = this.draggedTagId;
+        this.draggedTagId = null;
+        this.renderer.domElement.style.cursor = 'grab';
+        this.onAprilTagMoved(releasedId);
+        this.emitAprilTagTelemetry(true);
+        return;
+      }
+
       if (this.isCanvasPointerDown && e.target === this.renderer.domElement) {
         const moveDist = Math.hypot(e.clientX - this.pointerDownX, e.clientY - this.pointerDownY);
         if (moveDist < 6) {
@@ -811,6 +929,7 @@ export class GameEngine {
 
     this.renderer.domElement.addEventListener('pointerleave', () => {
       this.hoveredPartId = null;
+      this.hoveredTagId = null;
       this.rover?.setHoveredPart(null);
       this.callbacks.onHoverPartChange?.(null, 0, 0);
     });
@@ -833,6 +952,20 @@ export class GameEngine {
       },
       { passive: true }
     );
+  }
+
+  private pickAprilTagAtClientPos(clientX: number, clientY: number): number | null {
+    if (!this.renderer || !this.camera || !this.aprilTagSystem) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    const hits = this.raycaster.intersectObjects(this.aprilTagSystem.pickTargets, false);
+    if (hits.length > 0) {
+      const id = hits[0].object.userData?.aprilTagId;
+      if (typeof id === 'number') return id;
+    }
+    return null;
   }
 
   private pickPartAtClientPos(clientX: number, clientY: number): string | null {
@@ -1175,10 +1308,234 @@ export class GameEngine {
     soundManager.playBoost();
   }
 
+  public startAprilTagAutopilot(targetId?: number) {
+    if (this.isExplodedMode) {
+      this.setExplodedMode(false);
+    }
+    if (this.gameState !== 'playing') {
+      this.setGameState('playing');
+      soundManager.startAmbientCyberMusic();
+    }
+    this.stopCodePathRecording();
+    this.autopilotMode = 'apriltag';
+    if (typeof targetId === 'number' && this.aprilTagSystem?.stations[targetId]) {
+      this.aprilTagTargetId = targetId;
+      this.aprilTagSystem.stations[targetId].visited = false;
+    } else if (this.aprilTagSystem) {
+      const nextUnvisited = this.aprilTagSystem.stations.find((s) => !s.visited);
+      this.aprilTagTargetId = nextUnvisited ? nextUnvisited.id : 0;
+    }
+    this.aprilTagScanHoldTimer = 0;
+    this.autopilotStuckTimer = 0;
+    this.autopilotRecoverTimer = 0;
+    this.autopilotSmoothedThrottle = 0;
+    this.autopilotSmoothedSteer = 0;
+    this.lastPlannedGoalKey = '';
+    this.cachedPlannedPath = [];
+    this.pathReplanCooldown = 0;
+    this.missionState.isMissionAutopilot = false;
+    this.emitMissionProgress(true);
+    this.callbacks.onAutopilotModeChange?.('apriltag');
+    this.emitAprilTagTelemetry(true);
+    soundManager.playBoost();
+  }
+
+  public selectAprilTagTarget(tagId: number) {
+    if (!this.aprilTagSystem?.stations[tagId]) return;
+    this.aprilTagTargetId = tagId;
+    this.aprilTagSystem.stations[tagId].visited = false;
+    this.aprilTagScanHoldTimer = 0;
+    this.lastPlannedGoalKey = '';
+    this.cachedPlannedPath = [];
+    this.pathReplanCooldown = 0;
+    if (this.autopilotMode !== 'apriltag') {
+      this.startAprilTagAutopilot(tagId);
+    } else {
+      this.emitAprilTagTelemetry(true);
+    }
+  }
+
+  public resetAprilTagStations() {
+    if (!this.aprilTagSystem) return;
+    for (const cfg of APRILTAG_STATIONS) {
+      const st = this.aprilTagSystem.stations[cfg.id];
+      if (st) {
+        st.x = cfg.initialPos[0];
+        st.z = cfg.initialPos[1];
+        st.visited = false;
+      }
+    }
+    this.aprilTagTargetId = 0;
+    this.aprilTagScanHoldTimer = 0;
+    this.aprilTagLoops = 0;
+    this.lastPlannedGoalKey = '';
+    this.cachedPlannedPath = [];
+    this.pathReplanCooldown = 0;
+    this.emitAprilTagTelemetry(true);
+  }
+
+  private onAprilTagMoved(tagId: number) {
+    const st = this.aprilTagSystem?.stations[tagId];
+    if (!st) return;
+
+    this.aprilTagMovedSeq++;
+    this.lastMovedAprilTagId = tagId;
+
+    if (this.autopilotMode === 'apriltag' || this.pythonAprilTagOverride.active) {
+      // If user drags ANY AprilTag board while running, immediately prioritize & reroute to it
+      this.aprilTagTargetId = tagId;
+      st.visited = false;
+      this.aprilTagScanHoldTimer = 0;
+      this.rover.setScanActive(false);
+      this.aprilTagRerouteTimer = 1.6;
+      this.lastPlannedGoalKey = '';
+      this.cachedPlannedPath = [];
+      this.pathReplanCooldown = 0;
+      this.detourGoalOverride = null;
+      if (this.autopilotMode === 'apriltag') {
+        this.autopilotNoticeTimer = 2.6;
+        this.setAutopilotNotice(`Đã dời Tag #${tagId} · Tự tìm đường mới`);
+      }
+    }
+    this.emitAprilTagTelemetry(true);
+  }
+
+  public getAprilTagDragSeq(): { seq: number; tagId: number | null; draggingTagId: number | null } {
+    return {
+      seq: this.aprilTagMovedSeq,
+      tagId: this.lastMovedAprilTagId,
+      draggingTagId: this.draggedTagId,
+    };
+  }
+
+  public setPythonAprilTagContext(ctx: {
+    active: boolean;
+    targetTagId?: number | null;
+    visitedTagIds?: number[];
+    phase?: AprilTagPhase;
+    resetVisited?: boolean;
+  }) {
+    this.pythonAprilTagOverride = {
+      active: ctx.active,
+      targetTagId: ctx.targetTagId ?? null,
+      phase: ctx.phase,
+    };
+    if (this.aprilTagSystem) {
+      if (typeof ctx.targetTagId === 'number' && this.aprilTagSystem.stations[ctx.targetTagId]) {
+        this.aprilTagTargetId = ctx.targetTagId;
+      }
+      if (ctx.resetVisited) {
+        for (const st of this.aprilTagSystem.stations) {
+          st.visited = false;
+        }
+      }
+      if (ctx.visitedTagIds) {
+        const visitedSet = new Set(ctx.visitedTagIds);
+        for (const st of this.aprilTagSystem.stations) {
+          st.visited = visitedSet.has(st.id);
+        }
+      }
+    }
+    this.emitAprilTagTelemetry(true);
+  }
+
+  public markAprilTagVisitedVisual(tagId: number) {
+    const st = this.aprilTagSystem?.stations[tagId];
+    if (!st) return;
+    st.visited = true;
+    this.stats.score += 200;
+    this.stats.xp += 45;
+    this.particleSystem.emit(st.x, 2.9, st.z, 22, new THREE.Color(st.accentHex), 5.0);
+    soundManager.playScanPulse();
+    this.emitAprilTagTelemetry(true);
+  }
+
+  public getAprilTagCameraObservations(
+    tagSizeM = 0.15,
+    calib: { fx: number; fy: number; cx: number; cy: number } = {
+      fx: 620,
+      fy: 620,
+      cx: 320,
+      cy: 240,
+    }
+  ): Array<{
+    id: number;
+    label: string;
+    seen: boolean;
+    x_m: number;
+    y_m: number;
+    z_m: number;
+    center_x: number;
+    distance_m: number;
+    worldX: number;
+    worldZ: number;
+    worldDist: number;
+    blocked: boolean;
+  }> {
+    if (!this.aprilTagSystem) return [];
+    const fwdX = -Math.sin(this.roverHeading);
+    const fwdZ = -Math.cos(this.roverHeading);
+    const rightX = Math.cos(this.roverHeading);
+    const rightZ = -Math.sin(this.roverHeading);
+    const camX = this.roverPos.x + fwdX * 1.48;
+    const camZ = this.roverPos.z + fwdZ * 1.48;
+    // Scale 3D scene distance (where standoff ~2.4..3.2u) to real 0.15m AprilTag meters (0.30..0.40m)
+    const WORLD_TO_M = 0.125 * (0.15 / Math.max(0.05, tagSizeM));
+
+    return this.aprilTagSystem.stations.map((st) => {
+      const dx = st.x - camX;
+      const dz = st.z - camZ;
+      const worldDist = Math.hypot(dx, dz);
+      const camFwd = dx * fwdX + dz * fwdZ;
+      const camRight = dx * rightX + dz * rightZ;
+      const blocked = Boolean(
+        findFirstBlockingObstacle(
+          this.roverPos.x,
+          this.roverPos.z,
+          st.x,
+          st.z,
+          this.obstacleBoxesCache,
+          1.35
+        )
+      );
+      const inFov =
+        !this.isExplodedMode &&
+        worldDist <= 38 &&
+        camFwd > 0.25 &&
+        Math.abs(camRight / camFwd) <= 0.78 &&
+        !blocked;
+
+      const z_m = Math.max(0.08, camFwd * WORLD_TO_M);
+      const x_m = camRight * WORLD_TO_M;
+      const y_m = 0.06;
+      const center_x = calib.cx + calib.fx * (x_m / z_m);
+      const distance_m = Math.hypot(x_m, y_m, z_m);
+
+      return {
+        id: st.id,
+        label: st.label,
+        seen: inFov,
+        x_m,
+        y_m,
+        z_m,
+        center_x,
+        distance_m,
+        worldX: st.x,
+        worldZ: st.z,
+        worldDist,
+        blocked,
+      };
+    });
+  }
+
   public setAutopilotMode(mode: AutopilotMode): AutopilotMode {
     if (mode === 'mission') {
       this.startMissionAutopilot();
       return 'mission';
+    }
+    if (mode === 'apriltag') {
+      this.startAprilTagAutopilot();
+      return 'apriltag';
     }
     this.autopilotMode = mode;
     this.autopilotStuckTimer = 0;
@@ -1209,12 +1566,13 @@ export class GameEngine {
     this.skippedCoreUntil.clear();
     this.missionState.isMissionAutopilot = false;
     this.emitMissionProgress(true);
+    this.emitAprilTagTelemetry(true);
     this.callbacks.onAutopilotModeChange?.(mode);
     return mode;
   }
 
   public toggleAutopilot(): AutopilotMode {
-    const next: AutopilotMode = this.autopilotMode === 'off' ? 'collect' : 'off';
+    const next: AutopilotMode = this.autopilotMode === 'off' ? 'apriltag' : 'off';
     return this.setAutopilotMode(next);
   }
 
@@ -1345,6 +1703,21 @@ export class GameEngine {
       return { throttle: 0, steer: 0, boost: false };
     }
 
+    // Pause briefly while verifying AprilTag ID at station
+    if (this.autopilotMode === 'apriltag' && this.aprilTagScanHoldTimer > 0) {
+      this.aprilTagScanHoldTimer -= dt;
+      this.autopilotSmoothedThrottle = 0;
+      this.progressAnchorX = rx;
+      this.progressAnchorZ = rz;
+      this.progressCheckTimer = 0;
+      this.setAutopilotSpeedPhase(`Nhận diện Tag #${this.aprilTagTargetId}`);
+      if (this.aprilTagScanHoldTimer <= 0) {
+        this.rover.setScanActive(false);
+        this.completeAprilTagStationScan(this.aprilTagTargetId);
+      }
+      return { throttle: 0, steer: 0, boost: false };
+    }
+
     // Update transient autopilot notice timer
     if (this.autopilotNoticeTimer > 0) {
       this.autopilotNoticeTimer -= dt;
@@ -1434,6 +1807,37 @@ export class GameEngine {
     if (this.detourGoalOverride) {
       goalPoint = [this.detourGoalOverride.x, this.detourGoalOverride.z];
       forceShowPath = true;
+    } else if (this.autopilotMode === 'apriltag' && this.aprilTagSystem) {
+      const targetStation =
+        this.aprilTagSystem.stations[this.aprilTagTargetId] ?? this.aprilTagSystem.stations[0];
+      const dxTag = rx - targetStation.x;
+      const dzTag = rz - targetStation.z;
+      const distToTag = Math.hypot(dxTag, dzTag);
+
+      // Check arrival right in front of the AprilTag board
+      if (distToTag <= 3.9 && this.draggedTagId !== targetStation.id) {
+        this.aprilTagScanHoldTimer = 0.85;
+        this.rover.setScanActive(true);
+        soundManager.playScanPulse();
+        this.autopilotSmoothedThrottle = 0;
+        this.setAutopilotSpeedPhase(`Nhận diện Tag #${targetStation.id}`);
+        this.emitAprilTagTelemetry(true);
+        return { throttle: 0, steer: 0, boost: false };
+      }
+
+      // Compute clean standoff point ~2.7m in front of the AprilTag stand
+      const standoff = 2.7;
+      const invTag = 1 / Math.max(0.01, distToTag);
+      let gx = targetStation.x + dxTag * invTag * standoff;
+      let gz = targetStation.z + dzTag * invTag * standoff;
+      if (isPointBlocked(gx, gz, this.obstacleBoxesCache, 2.0)) {
+        gx = targetStation.x;
+        gz = targetStation.z;
+      }
+      goalPoint = [gx, gz];
+      forceShowPath = true;
+      isTerminalGoal = true;
+      missionThrottleCap = 0.86;
     } else if (this.autopilotMode === 'mission') {
       const stage = this.missionState.activeStageIndex;
       let route: Array<[number, number]>;
@@ -2309,6 +2713,11 @@ export class GameEngine {
       this.ambientDust.update(time, dt);
     }
 
+    if (this.aprilTagRerouteTimer > 0) {
+      this.aprilTagRerouteTimer = Math.max(0, this.aprilTagRerouteTimer - dt);
+    }
+    this.updateAprilTagDetection(time);
+
     if (this.gameState === 'title') {
       if (this.isExplodedMode) {
         if (this.lidar360Ring) this.lidar360Ring.group.visible = false;
@@ -2822,6 +3231,24 @@ export class GameEngine {
       }
     });
 
+    // Soft cylinder collision against the 4 AprilTag stand bases
+    if (this.aprilTagSystem) {
+      const tagStandRadius = 2.05;
+      for (const st of this.aprilTagSystem.stations) {
+        if (this.draggedTagId === st.id) continue;
+        const dx = this.roverPos.x - st.x;
+        const dz = this.roverPos.z - st.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < tagStandRadius && dist > 0.001) {
+          const push = tagStandRadius - dist;
+          this.roverPos.x += (dx / dist) * push;
+          this.roverPos.z += (dz / dist) * push;
+          this.roverSpeed *= 0.45;
+          this.rover.group.position.copy(this.roverPos);
+        }
+      }
+    }
+
     // 5. Monolith Proximity Check
     const scanRadius = 14 + this.stats.upgrades.sensorRange * 4;
     let closestSector: TechSector | null = null;
@@ -2853,6 +3280,171 @@ export class GameEngine {
       this.stats.shield = 0;
       this.setGameState('gameover');
     }
+  }
+
+  private completeAprilTagStationScan(tagId: number) {
+    if (!this.aprilTagSystem) return;
+    const st = this.aprilTagSystem.stations[tagId];
+    if (st) {
+      st.visited = true;
+      this.stats.score += 200;
+      this.stats.xp += 45;
+      this.particleSystem.emit(st.x, 2.9, st.z, 22, new THREE.Color(st.accentHex), 5.0);
+    }
+
+    const total = this.aprilTagSystem.stations.length;
+    let nextId: number | null = null;
+    for (let offset = 1; offset <= total; offset++) {
+      const cand = this.aprilTagSystem.stations[(tagId + offset) % total];
+      if (cand && !cand.visited) {
+        nextId = cand.id;
+        break;
+      }
+    }
+
+    if (nextId === null) {
+      this.aprilTagLoops++;
+      for (const s of this.aprilTagSystem.stations) {
+        s.visited = false;
+      }
+      nextId = (tagId + 1) % total;
+      this.autopilotNoticeTimer = 2.6;
+      this.setAutopilotNotice(`Hoàn tất 4 trạm AprilTag · Vòng ${this.aprilTagLoops + 1}`);
+      soundManager.playSectorUnlock();
+    } else {
+      this.autopilotNoticeTimer = 2.0;
+      this.setAutopilotNotice(`Đã nhận diện Tag #${tagId} → Đi tới Tag #${nextId}`);
+    }
+
+    this.aprilTagTargetId = nextId;
+    this.lastPlannedGoalKey = '';
+    this.cachedPlannedPath = [];
+    this.pathReplanCooldown = 0;
+    this.emitAprilTagTelemetry(true);
+  }
+
+  private updateAprilTagDetection(time: number) {
+    if (!this.aprilTagSystem) return;
+
+    const fwdX = -Math.sin(this.roverHeading);
+    const fwdZ = -Math.cos(this.roverHeading);
+    const camX = this.roverPos.x + fwdX * 1.48;
+    const camZ = this.roverPos.z + fwdZ * 1.48;
+
+    let detectedId: number | null = null;
+    let detectedDist: number | null = null;
+    let bestScore = Infinity;
+
+    if (!this.isExplodedMode) {
+      for (const st of this.aprilTagSystem.stations) {
+        const dx = st.x - camX;
+        const dz = st.z - camZ;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 36 || dist < 0.2) continue;
+
+        const dot = (dx / dist) * fwdX + (dz / dist) * fwdZ;
+        if (dot < 0.45) continue;
+
+        const blocked = findFirstBlockingObstacle(
+          this.roverPos.x,
+          this.roverPos.z,
+          st.x,
+          st.z,
+          this.obstacleBoxesCache,
+          1.35
+        );
+        if (blocked) continue;
+
+        const priorityScore = dist - (st.id === this.aprilTagTargetId ? 14 : 0);
+        if (priorityScore < bestScore) {
+          bestScore = priorityScore;
+          detectedId = st.id;
+          detectedDist = dist;
+        }
+      }
+    }
+
+    const changed = this.aprilTagDetectedId !== detectedId;
+    this.aprilTagDetectedId = detectedId;
+    this.aprilTagDetectedDist = detectedDist !== null ? Math.round(detectedDist * 10) / 10 : null;
+
+    if (detectedId !== null && !this.isExplodedMode && this.gameState === 'playing') {
+      const det = this.aprilTagSystem.stations[detectedId];
+      this.aprilTagSystem.setSightline(
+        true,
+        camX,
+        0.87,
+        camZ,
+        det.x,
+        1.72,
+        det.z,
+        APRILTAG_STATIONS[detectedId]?.accentColor ?? 0x38bdf8
+      );
+    } else {
+      this.aprilTagSystem.setSightline(false);
+    }
+
+    const visualActive =
+      this.autopilotMode === 'apriltag' || this.pythonAprilTagOverride.active;
+    this.aprilTagSystem.updateVisuals(
+      time,
+      this.aprilTagTargetId,
+      this.aprilTagDetectedId,
+      this.draggedTagId,
+      visualActive,
+      this.roverPos.x,
+      this.roverPos.z
+    );
+
+    const nowMs = performance.now();
+    if (changed || (visualActive && nowMs - this.lastAprilTagEmitMs > 180)) {
+      this.emitAprilTagTelemetry(false);
+    }
+  }
+
+  private emitAprilTagTelemetry(force = false) {
+    if (!this.aprilTagSystem) return;
+    const nowMs = performance.now();
+    if (!force && nowMs - this.lastAprilTagEmitMs < 140) return;
+    this.lastAprilTagEmitMs = nowMs;
+
+    const isActive = this.autopilotMode === 'apriltag' || this.pythonAprilTagOverride.active;
+    let phase: AprilTagPhase = 'idle';
+    if (isActive) {
+      if (this.aprilTagRerouteTimer > 0 || this.draggedTagId !== null) {
+        phase = 'rerouting';
+      } else if (this.pythonAprilTagOverride.active && this.pythonAprilTagOverride.phase) {
+        phase = this.pythonAprilTagOverride.phase;
+      } else if (this.aprilTagScanHoldTimer > 0) {
+        phase = 'scanning';
+      } else if (this.aprilTagDetectedId === this.aprilTagTargetId) {
+        phase = 'detected';
+      } else {
+        phase = 'seeking';
+      }
+    } else if (this.aprilTagDetectedId !== null) {
+      phase = 'detected';
+    }
+
+    const visitedCount = this.aprilTagSystem.stations.filter((s) => s.visited).length;
+    this.callbacks.onAprilTagTelemetryChange?.({
+      active: isActive,
+      targetTagId: this.aprilTagTargetId,
+      detectedTagId: this.aprilTagDetectedId,
+      detectedDistance: this.aprilTagDetectedDist,
+      phase,
+      visitedCount,
+      completedLoops: this.aprilTagLoops,
+      draggingTagId: this.draggedTagId,
+      stations: this.aprilTagSystem.stations.map((s) => ({
+        id: s.id,
+        label: s.label,
+        x: Math.round(s.x * 10) / 10,
+        z: Math.round(s.z * 10) / 10,
+        visited: s.visited,
+        accentHex: s.accentHex,
+      })),
+    });
   }
 
   private updateExplodedCamera(dt: number) {

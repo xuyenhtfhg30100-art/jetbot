@@ -803,4 +803,67 @@ export function createEarthSphereTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+export function createAprilTagBoardTexture(
+  tagId: number,
+  matrix: number[][],
+  accentHex: string
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 576;
+  const ctx = canvas.getContext('2d')!;
+
+  // Matte white PVC board background (outer quiet zone)
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 512, 576);
+
+  // Subtle metallic edge trim
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 504, 568);
+
+  // 10x10 AprilTag layout: 1-cell white border + 1-cell black frame + 6x6 binary payload
+  const cell = 42;
+  const originX = (512 - cell * 10) / 2;
+  const originY = 26;
+
+  ctx.fillStyle = '#09090b';
+  ctx.fillRect(originX + cell, originY + cell, cell * 8, cell * 8);
+
+  for (let r = 0; r < 6; r++) {
+    for (let c = 0; c < 6; c++) {
+      if (matrix[r]?.[c] === 1) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(
+          originX + (c + 2) * cell,
+          originY + (r + 2) * cell,
+          cell,
+          cell
+        );
+      }
+    }
+  }
+
+  // Bottom identification strip
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(42, 476, 16, 54);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 34px "JetBrains Mono", monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`TAG #${tagId}`, 74, 496);
+
+  ctx.fillStyle = '#475569';
+  ctx.font = '600 18px "JetBrains Mono", monospace';
+  ctx.fillText('APRILTAG 36h11', 74, 526);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.anisotropy = 4;
+  return texture;
+}
+
 

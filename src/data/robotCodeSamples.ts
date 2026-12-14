@@ -3,6 +3,7 @@ export interface RobotCodeSample {
   label: string;
   description: string;
   code: string;
+  sourceUrl?: string;
 }
 
 export const ROBOT_CODE_SAMPLES: RobotCodeSample[] = [
@@ -122,5 +123,17 @@ await robot.goTo(0, 42, 0.8);
 await robot.goTo(0, 0, 0.75);
 robot.stop();
 log('✅ Hoàn thành toàn bộ 5 khu vực!');`,
+  },
+  {
+    id: 'apriltag_py',
+    label: 'apriltag_jetbot.py',
+    description: 'Chạy trực tiếp module apriltag_jetbot.py (TAG 0 → 1 → 2 → 3).',
+    sourceUrl: '/assets/aistudio/apriltag_jetbot__1__5f745ea1.py',
+    code: `# apriltag_jetbot.py — Khởi chạy mê cung 4 trạm AprilTag
+from apriltag_jetbot import *
+
+print_apriltag_table()
+run_all("maze")
+`,
   },
 ];

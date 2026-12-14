@@ -7,6 +7,8 @@ interface MiniCameraOverlayProps {
   visible: boolean;
   hasBottomRadar: boolean;
   isCodeOpen: boolean;
+  detectedTagId?: number | null;
+  detectedDistance?: number | null;
 }
 
 export const MiniCameraOverlay: React.FC<MiniCameraOverlayProps> = ({
@@ -14,6 +16,8 @@ export const MiniCameraOverlay: React.FC<MiniCameraOverlayProps> = ({
   visible,
   hasBottomRadar,
   isCodeOpen,
+  detectedTagId = null,
+  detectedDistance = null,
 }) => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<'csi' | 'top'>('csi');
@@ -45,8 +49,8 @@ export const MiniCameraOverlay: React.FC<MiniCameraOverlayProps> = ({
     return (
       <button
         onClick={() => setIsCollapsed(false)}
-        className={`fixed z-20 pointer-events-auto items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950/85 border border-white/15 text-xs text-slate-200 hover:text-white hover:border-cyan-400/40 shadow-lg transition-colors ${positionClass}`}
-        title="Mở camera nhỏ góc trái"
+        className={`fixed z-20 pointer-events-auto items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950/30 backdrop-blur-md border border-white/15 text-xs text-slate-200 hover:text-white hover:border-cyan-400/40 shadow-lg transition-colors ${positionClass}`}
+        title="Mở camera nhỏ"
       >
         <Video className="w-3.5 h-3.5 text-cyan-400" />
         <span>Cam {mode === 'csi' ? 'CSI' : 'Trên'}</span>
@@ -57,13 +61,12 @@ export const MiniCameraOverlay: React.FC<MiniCameraOverlayProps> = ({
 
   return (
     <div
-      className={`fixed z-20 pointer-events-auto flex-col rounded-xl overflow-hidden border border-white/15 shadow-2xl w-[188px] sm:w-[224px] select-none ${positionClass}`}
+      className={`fixed z-20 pointer-events-auto flex-col rounded-xl overflow-hidden border border-white/15 shadow-xl w-[188px] sm:w-[224px] select-none ${positionClass}`}
     >
-      {/* Compact Header Bar */}
-      <div className="flex items-center justify-between px-2.5 py-1.5 bg-slate-950/90 border-b border-white/10">
+      {/* Compact Transparent Header Bar */}
+      <div className="flex items-center justify-between px-2.5 py-1.5 bg-slate-950/35 border-b border-white/12">
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0" />
-          <span className="text-[11px] font-medium text-slate-200 truncate">
+          <span className="text-[11px] font-medium text-slate-100 truncate">
             {mode === 'csi' ? 'Camera CSI' : 'Góc từ trên'}
           </span>
         </div>
@@ -71,15 +74,15 @@ export const MiniCameraOverlay: React.FC<MiniCameraOverlayProps> = ({
         <div className="flex items-center gap-0.5 shrink-0">
           <button
             onClick={() => setMode((prev) => (prev === 'csi' ? 'top' : 'csi'))}
-            className="p-1 rounded text-slate-400 hover:text-cyan-300 hover:bg-white/10 transition-colors"
-            title="Đổi góc camera nhỏ (CSI / Từ trên)"
+            className="p-1 rounded text-slate-300 hover:text-cyan-300 hover:bg-white/10 transition-colors"
+            title="Đổi góc camera"
           >
             <RefreshCw className="w-3 h-3" />
           </button>
           <button
             onClick={() => setIsCollapsed(true)}
-            className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
-            title="Thu gọn camera nhỏ"
+            className="p-1 rounded text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
+            title="Thu gọn"
           >
             <Minimize2 className="w-3 h-3" />
           </button>
@@ -91,11 +94,12 @@ export const MiniCameraOverlay: React.FC<MiniCameraOverlayProps> = ({
         ref={viewportRef}
         className="relative w-full h-[108px] sm:h-[128px] bg-transparent pointer-events-none"
       >
-        {/* Subtle Corner Reticle Marks */}
-        <div className="absolute top-1.5 left-1.5 w-2.5 h-2.5 border-t border-l border-cyan-400/60" />
-        <div className="absolute top-1.5 right-1.5 w-2.5 h-2.5 border-t border-r border-cyan-400/60" />
-        <div className="absolute bottom-1.5 left-1.5 w-2.5 h-2.5 border-b border-l border-cyan-400/60" />
-        <div className="absolute bottom-1.5 right-1.5 w-2.5 h-2.5 border-b border-r border-cyan-400/60" />
+        {mode === 'csi' && detectedTagId !== null && (
+          <div className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/60 border border-cyan-400/50 text-[10px] font-mono text-cyan-300 tabular-nums">
+            TAG #{detectedTagId}
+            {detectedDistance !== null ? ` · ${detectedDistance.toFixed(1)}m` : ''}
+          </div>
+        )}
       </div>
     </div>
   );

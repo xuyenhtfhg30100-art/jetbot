@@ -27,12 +27,14 @@ import {
   Sparkles,
   Trash2,
   Radar,
+  QrCode,
 } from 'lucide-react';
 import { RoverStats, TechSector } from '../types/game';
 import { CameraMode, AutopilotMode } from '../three/GameEngine';
 import { MAP_PRESETS, MapId, getMapPreset } from '../data/maps';
 import { settingsManager } from '../utils/settings';
 import { MISSION_STAGES, MissionProgressState } from '../data/missionCourse';
+import { AprilTagTelemetry } from '../data/aprilTags';
 
 interface GameHUDProps {
   stats: RoverStats;
@@ -48,6 +50,10 @@ interface GameHUDProps {
   autopilotSpeedPhase?: string | null;
   onToggleAutopilot?: () => void;
   onSelectAutopilotMode?: (mode: AutopilotMode) => void;
+  aprilTagTelemetry?: AprilTagTelemetry | null;
+  onSelectAprilTagTarget?: (tagId: number) => void;
+  onResetAprilTagStations?: () => void;
+  onRunAprilTagPython?: () => void;
   missionProgress?: MissionProgressState;
   onStartMission?: () => void;
   onResetMission?: () => void;
@@ -75,25 +81,27 @@ const CAMERA_LABELS: Record<CameraMode, string> = {
   inspect: '360°',
 };
 
-const CAMERA_OPTIONS: Array<{ mode: CameraMode; label: string; desc: string; shortcut: string }> = [
-  { mode: 'chase', label: 'Theo sau xe', desc: 'Góc nhìn thứ ba tiêu chuẩn', shortcut: 'C' },
-  { mode: 'fpv', label: 'Góc nhìn thứ nhất', desc: 'Qua ống kính camera CSI trước mũi xe', shortcut: 'F' },
-  { mode: 'top', label: 'Từ trên xuống', desc: 'Quan sát toàn cảnh mặt bằng từ trên cao', shortcut: 'V' },
-  { mode: 'underside', label: 'Soi gầm xe', desc: 'Nhìn mô tơ DC & bánh đa hướng', shortcut: 'U' },
-  { mode: 'inspect', label: 'Xoay 360°', desc: 'Kéo chuột xoay quanh robot', shortcut: 'I' },
+const CAMERA_OPTIONS: Array<{ mode: CameraMode; label: string }> = [
+  { mode: 'chase', label: 'Theo sau xe' },
+  { mode: 'fpv', label: 'Góc nhìn thứ nhất' },
+  { mode: 'top', label: 'Từ trên xuống' },
+  { mode: 'underside', label: 'Soi gầm xe' },
+  { mode: 'inspect', label: 'Xoay 360°' },
 ];
 
-const AUTOPILOT_OPTIONS: Array<{ mode: AutopilotMode; label: string; desc: string }> = [
-  { mode: 'mission', label: 'Chạy tuyến nhiệm vụ 5 khu', desc: 'Start → Đường dẫn → Né vật cản → Điểm NV → Về đích' },
-  { mode: 'collect', label: 'Thu thập lõi & né vật cản', desc: 'Tự tìm lõi dữ liệu gần nhất bằng LIDAR' },
-  { mode: 'patrol', label: 'Tuần tra 4 trụ công nghệ', desc: 'Tự di chuyển vòng quanh 4 khu vực AI' },
-  { mode: 'avoid', label: 'Chạy tự do né vật cản', desc: 'Tự động tránh khối vuông & tường biên' },
-  { mode: 'off', label: 'Tắt tự động lái', desc: 'Chuyển về lái thủ công (WASD)' },
+const AUTOPILOT_OPTIONS: Array<{ mode: AutopilotMode; label: string }> = [
+  { mode: 'apriltag', label: 'AprilTag 4 trạm' },
+  { mode: 'mission', label: 'Bài học 5 khu vực' },
+  { mode: 'collect', label: 'Thu thập lõi' },
+  { mode: 'patrol', label: 'Tuần tra' },
+  { mode: 'avoid', label: 'Né vật cản' },
+  { mode: 'off', label: 'Tắt tự lái' },
 ];
 
 const AUTOPILOT_SHORT_LABELS: Record<AutopilotMode, string> = {
-  off: 'Tự lái [T]',
-  mission: 'Nhiệm vụ 5 khu',
+  off: 'Tự lái',
+  apriltag: 'AprilTag',
+  mission: 'Bài học 5 khu',
   collect: 'Thu thập lõi',
   patrol: 'Tuần tra',
   avoid: 'Né vật cản',
@@ -113,6 +121,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   autopilotSpeedPhase = null,
   onToggleAutopilot,
   onSelectAutopilotMode,
+  aprilTagTelemetry = null,
+  onSelectAprilTagTarget,
+  onResetAprilTagStations,
+  onRunAprilTagPython,
   missionProgress = { activeStageIndex: 0, completed: false, isMissionAutopilot: false, elapsedSec: 0 },
   onStartMission,
   onResetMission,
@@ -132,7 +144,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onRadarVisibilityChange,
 }) => {
   const [minimalHidden, setMinimalHidden] = useState(false);
-  const [missionPanelOpen, setMissionPanelOpen] = useState(true);
+  const [missionPanelOpen, setMissionPanelOpen] = useState(false);
   const [mapMenuOpen, setMapMenuOpen] = useState(false);
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
   const [cameraMenuOpen, setCameraMenuOpen] = useState(false);
@@ -235,12 +247,26 @@ export const GameHUD: React.FC<GameHUDProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  if (minimalHidden) {
+    return (
+      <div className="absolute inset-0 z-20 pointer-events-none flex items-start justify-end p-4 sm:p-6 select-none overflow-hidden">
+        <button
+          onClick={() => setMinimalHidden(false)}
+          className="pointer-events-auto p-2 rounded-xl bg-slate-950/25 backdrop-blur-md border border-white/15 text-slate-200 hover:text-white hover:bg-slate-950/45 transition-colors"
+          title="Hiện giao diện (H)"
+        >
+          <EyeOff className="w-4 h-4" />
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="absolute inset-0 z-20 pointer-events-none flex flex-col justify-between p-4 sm:p-6 select-none overflow-hidden">
       {/* Top Bar: Minimalist Telemetry Left + Compact Toolbar Right */}
       <div className="flex items-start justify-between gap-4 w-full">
-        {/* Top-Left: Single Compact Glass Telemetry Panel */}
-        <div className="pointer-events-auto bg-slate-950/65 backdrop-blur-md border border-white/10 rounded-xl px-3.5 py-2.5 space-y-2 min-w-[200px]">
+        {/* Top-Left: Single Compact Transparent Telemetry Panel */}
+        <div className="pointer-events-auto bg-slate-950/25 backdrop-blur-md border border-white/12 rounded-xl px-3.5 py-2.5 space-y-2 min-w-[200px]">
           {/* Thin Shield & Energy Bars */}
           <div className="flex items-center gap-3">
             <div className="flex-1 space-y-1">
@@ -344,9 +370,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
         {/* Top-Right: Compact Score + Clean Icon Toolbar */}
         <div className="flex flex-col items-end gap-2 pointer-events-auto">
-          <div className="flex items-center gap-1 bg-slate-950/65 backdrop-blur-md border border-white/10 rounded-xl p-1">
+          <div className="flex items-center gap-1 bg-slate-950/25 backdrop-blur-md border border-white/12 rounded-xl p-1">
             {/* Score readout */}
-            <div className="px-3 py-1 flex items-baseline gap-2 border-r border-white/10 mr-0.5">
+            <div className="px-3 py-1 flex items-baseline gap-2 border-r border-white/12 mr-0.5">
               <span className="text-sm font-semibold text-white tabular-nums">
                 {stats.score.toLocaleString()}
               </span>
@@ -370,18 +396,18 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
                   speedMenuOpen
                     ? 'bg-white text-slate-950 font-semibold'
-                    : 'text-slate-200 hover:bg-white/10'
+                    : 'text-slate-100 hover:bg-white/10'
                 }`}
-                title="Chỉnh tốc độ di chuyển xe"
+                title="Tốc độ"
               >
                 <Gauge className={`w-3.5 h-3.5 ${speedMenuOpen ? 'text-slate-950' : 'text-cyan-400'}`} />
                 <span className="tabular-nums">{speedMultiplier.toFixed(1)}x</span>
               </button>
 
               {speedMenuOpen && (
-                <div className="absolute right-0 top-full mt-2 w-60 rounded-xl bg-slate-950/95 border border-white/15 shadow-2xl p-3 z-40 space-y-2.5">
+                <div className="absolute right-0 top-full mt-2 w-60 rounded-xl bg-slate-950/45 backdrop-blur-xl border border-white/15 shadow-2xl p-3 z-40 space-y-2.5">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-white">Chỉnh tốc độ xe</span>
+                    <span className="font-medium text-white">Tốc độ</span>
                     <span className="tabular-nums font-semibold text-cyan-400">
                       {Math.round(36 * speedMultiplier)} m/s ({speedMultiplier.toFixed(1)}x)
                     </span>
@@ -443,10 +469,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               </button>
 
               {mapMenuOpen && (
-                <div className="absolute right-0 top-full mt-2 w-56 rounded-xl bg-slate-950/95 border border-white/15 shadow-2xl p-1.5 z-40">
-                  <div className="px-2.5 py-1.5 text-[11px] font-medium text-slate-400 border-b border-white/10 mb-1">
-                    Chọn bản đồ lái thử
-                  </div>
+                <div className="absolute right-0 top-full mt-2 w-52 rounded-xl bg-slate-950/45 backdrop-blur-xl border border-white/15 shadow-2xl p-1.5 z-40">
                   {MAP_PRESETS.map((m) => {
                     const isCurrent = m.id === activeMapId;
                     return (
@@ -459,7 +482,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                         className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left transition-colors ${
                           isCurrent
                             ? 'bg-white/15 text-white'
-                            : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                            : 'text-slate-200 hover:bg-white/10 hover:text-white'
                         }`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
@@ -467,10 +490,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                             className="w-2.5 h-2.5 rounded-full shrink-0"
                             style={{ backgroundColor: m.badgeColor }}
                           />
-                          <div className="min-w-0">
-                            <div className="text-xs font-medium leading-tight">{m.name}</div>
-                            <div className="text-[10px] text-slate-400 truncate">{m.subtitle}</div>
-                          </div>
+                          <div className="text-xs font-medium leading-tight truncate">{m.name}</div>
                         </div>
                         {isCurrent && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
                       </button>
@@ -493,23 +513,23 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
                   cameraMenuOpen
                     ? 'bg-white text-slate-950 font-semibold'
-                    : 'text-slate-200 hover:bg-white/10'
+                    : 'text-slate-100 hover:bg-white/10'
                 }`}
-                title="Chọn & chỉnh góc nhìn camera (C / F / V)"
+                title="Góc nhìn"
               >
                 <Camera className={`w-3.5 h-3.5 ${cameraMenuOpen ? 'text-slate-950' : 'text-emerald-400'}`} />
                 <span className="hidden sm:inline">{CAMERA_LABELS[cameraMode]}</span>
               </button>
 
               {cameraMenuOpen && (
-                <div className="absolute right-0 top-full mt-2 w-72 rounded-xl bg-slate-950/95 border border-white/15 shadow-2xl p-2 z-40 space-y-2">
-                  <div className="flex items-center justify-between px-2 py-1 border-b border-white/10">
-                    <span className="text-[11px] font-medium text-slate-300">Góc nhìn camera</span>
+                <div className="absolute right-0 top-full mt-2 w-64 rounded-xl bg-slate-950/45 backdrop-blur-xl border border-white/15 shadow-2xl p-2 z-40 space-y-2">
+                  <div className="flex items-center justify-between px-2 py-1 border-b border-white/12">
+                    <span className="text-[11px] font-medium text-slate-200">Góc nhìn</span>
                     <button
                       onClick={onToggleCamera}
                       className="text-[10px] text-emerald-400 hover:text-emerald-300"
                     >
-                      Chuyển nhanh [C]
+                      Chuyển
                     </button>
                   </div>
 
@@ -523,16 +543,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                           className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
                             active
                               ? 'bg-emerald-500/20 border border-emerald-400/40 text-white'
-                              : 'text-slate-300 hover:bg-white/10 hover:text-white border border-transparent'
+                              : 'text-slate-200 hover:bg-white/10 hover:text-white border border-transparent'
                           }`}
                         >
-                          <div className="min-w-0">
-                            <div className="text-xs font-medium leading-tight">{opt.label}</div>
-                            <div className="text-[10px] text-slate-400 truncate">{opt.desc}</div>
-                          </div>
-                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-slate-300 shrink-0">
-                            {opt.shortcut}
-                          </span>
+                          <span className="text-xs font-medium">{opt.label}</span>
+                          {active && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
                         </button>
                       );
                     })}
@@ -623,6 +638,28 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               )}
             </div>
 
+            {/* 1-click AprilTag 4-Station Mode Toggle */}
+            {onSelectAutopilotMode && (
+              <button
+                onClick={() =>
+                  onSelectAutopilotMode(autopilotMode === 'apriltag' ? 'off' : 'apriltag')
+                }
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
+                  autopilotMode === 'apriltag'
+                    ? 'bg-cyan-400 text-slate-950 font-semibold'
+                    : 'text-slate-100 hover:bg-white/10'
+                }`}
+                title="AprilTag 4 trạm"
+              >
+                <QrCode
+                  className={`w-3.5 h-3.5 ${
+                    autopilotMode === 'apriltag' ? 'text-slate-950' : 'text-cyan-400'
+                  }`}
+                />
+                <span className="hidden lg:inline">AprilTag</span>
+              </button>
+            )}
+
             {/* Built-in Autopilot Menu [T] */}
             {onSelectAutopilotMode && (
               <div ref={autopilotMenuRef} className="relative">
@@ -654,19 +691,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 </button>
 
                 {autopilotMenuOpen && (
-                  <div className="absolute right-0 top-full mt-2 w-64 rounded-xl bg-slate-950/95 border border-white/15 shadow-2xl p-1.5 z-40 space-y-0.5">
-                    <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-medium text-slate-400 border-b border-white/10 mb-1">
-                      <span>Chế độ tự động lái</span>
-                      <button
-                        onClick={() => {
-                          onToggleAutopilot?.();
-                          setAutopilotMenuOpen(false);
-                        }}
-                        className="text-[10px] text-emerald-400 hover:text-emerald-300"
-                      >
-                        Bật/tắt [T]
-                      </button>
-                    </div>
+                  <div className="absolute right-0 top-full mt-2 w-56 rounded-xl bg-slate-950/45 backdrop-blur-xl border border-white/15 shadow-2xl p-1.5 z-40 space-y-0.5">
                     {AUTOPILOT_OPTIONS.map((opt) => {
                       const active = autopilotMode === opt.mode;
                       return (
@@ -679,13 +704,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                           className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left transition-colors ${
                             active
                               ? 'bg-emerald-500/20 border border-emerald-400/40 text-white'
-                              : 'text-slate-300 hover:bg-white/10 hover:text-white border border-transparent'
+                              : 'text-slate-200 hover:bg-white/10 hover:text-white border border-transparent'
                           }`}
                         >
-                          <div className="min-w-0">
-                            <div className="text-xs font-medium leading-tight">{opt.label}</div>
-                            <div className="text-[10px] text-slate-400 truncate">{opt.desc}</div>
-                          </div>
+                          <span className="text-xs font-medium">{opt.label}</span>
                           {active && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
                         </button>
                       );
@@ -695,7 +717,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               </div>
             )}
 
-            {/* XP Orbs Spawner Menu [X] */}
+            {/* XP Orbs Spawner Menu */}
             {onSpawnXpOrbs && (
               <div ref={xpMenuRef} className="relative">
                 <button
@@ -711,24 +733,24 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                       ? 'bg-emerald-500 text-slate-950 font-semibold'
                       : xpMenuOpen
                       ? 'bg-white text-slate-950 font-semibold'
-                      : 'text-slate-200 hover:bg-white/10'
+                      : 'text-slate-100 hover:bg-white/10'
                   }`}
-                  title="Thả / Spam hạt kinh nghiệm (X)"
+                  title="Hạt kinh nghiệm"
                 >
                   <Sparkles
                     className={`w-3.5 h-3.5 ${
                       autoSpamXp || xpMenuOpen ? 'text-slate-950' : 'text-emerald-400'
                     }`}
                   />
-                  <span className="hidden md:inline">Hạt KN [X]</span>
+                  <span className="hidden md:inline">Hạt KN</span>
                 </button>
 
                 {xpMenuOpen && (
-                  <div className="absolute right-0 top-full mt-2 w-60 rounded-xl bg-slate-950/95 border border-white/15 shadow-2xl p-2 z-40 space-y-1.5">
-                    <div className="flex items-center justify-between px-1.5 py-1 text-[11px] font-medium text-slate-300 border-b border-white/10">
-                      <span>Spam hạt kinh nghiệm</span>
+                  <div className="absolute right-0 top-full mt-2 w-56 rounded-xl bg-slate-950/45 backdrop-blur-xl border border-white/15 shadow-2xl p-2 z-40 space-y-1.5">
+                    <div className="flex items-center justify-between px-1.5 py-1 text-[11px] font-medium text-slate-200 border-b border-white/12">
+                      <span>Hạt kinh nghiệm</span>
                       <span className="text-[10px] tabular-nums text-emerald-400">
-                        {stats.xpOrbsActive} hạt
+                        {stats.xpOrbsActive}
                       </span>
                     </div>
 
@@ -736,24 +758,21 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                       onClick={() => onSpawnXpOrbs(25, 'around')}
                       className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-xs text-emerald-200 transition-colors"
                     >
-                      <span>Thả +25 hạt quanh xe</span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10">X</span>
+                      <span>+25 quanh xe</span>
                     </button>
 
                     <button
                       onClick={() => onSpawnXpOrbs(60, 'arena')}
                       className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-xs text-cyan-200 transition-colors"
                     >
-                      <span>Rải +60 hạt toàn bản đồ</span>
-                      <span className="text-[10px] text-cyan-300">Vừa</span>
+                      <span>+60 toàn sân</span>
                     </button>
 
                     <button
                       onClick={() => onSpawnXpOrbs(120, 'arena')}
                       className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-xs text-amber-200 transition-colors"
                     >
-                      <span>Bão +120 hạt kinh nghiệm</span>
-                      <span className="text-[10px] text-amber-300">Cực nhiều</span>
+                      <span>+120 toàn sân</span>
                     </button>
 
                     {onToggleAutoSpamXp && (
@@ -762,11 +781,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                         className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${
                           autoSpamXp
                             ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-semibold'
-                            : 'bg-white/5 hover:bg-white/10 text-slate-200 border-white/10'
+                            : 'bg-white/5 hover:bg-white/10 text-slate-200 border-white/12'
                         }`}
                       >
-                        <span>Tự động spam liên tục</span>
-                        <span className="text-[10px]">{autoSpamXp ? 'Đang bật' : 'Tắt'}</span>
+                        <span>Tự động thả</span>
+                        <span className="text-[10px]">{autoSpamXp ? 'Bật' : 'Tắt'}</span>
                       </button>
                     )}
 
@@ -776,10 +795,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                           onClearXpOrbs();
                           setXpMenuOpen(false);
                         }}
-                        className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-rose-500/20 text-[11px] text-slate-300 hover:text-rose-200 transition-colors"
+                        className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-rose-500/20 text-[11px] text-slate-200 hover:text-rose-200 transition-colors"
                       >
                         <Trash2 className="w-3 h-3" />
-                        <span>Xóa hết hạt đang có</span>
+                        <span>Xóa hết</span>
                       </button>
                     )}
                   </div>
@@ -787,18 +806,18 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               </div>
             )}
 
-            {/* RPLIDAR 360° Scanning Ring Toggle [L] */}
+            {/* RPLIDAR 360° Scanning Ring Toggle */}
             <button
               onClick={() => settingsManager.update({ lidarScanRing: !lidarScanRing })}
               className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
                 lidarScanRing
                   ? 'bg-cyan-400/20 border border-cyan-400/45 text-cyan-200 font-medium'
-                  : 'text-slate-200 hover:bg-white/10 border border-transparent'
+                  : 'text-slate-100 hover:bg-white/10 border border-transparent'
               }`}
-              title="Bật/tắt vòng quét dò RPLIDAR 360° (L)"
+              title="Vòng dò RPLIDAR 360°"
             >
-              <Radar className={`w-3.5 h-3.5 ${lidarScanRing ? 'text-cyan-300' : 'text-slate-400'}`} />
-              <span className="hidden xl:inline">LIDAR [L]</span>
+              <Radar className={`w-3.5 h-3.5 ${lidarScanRing ? 'text-cyan-300' : 'text-slate-300'}`} />
+              <span className="hidden xl:inline">LIDAR</span>
             </button>
 
             {/* 5-Stage Mission Tracker Toggle */}
@@ -806,59 +825,56 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               onClick={() => setMissionPanelOpen((prev) => !prev)}
               className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
                 missionPanelOpen
-                  ? 'bg-white/15 text-white font-medium'
-                  : 'text-slate-200 hover:bg-white/10'
+                  ? 'bg-white/20 text-white font-medium'
+                  : 'text-slate-100 hover:bg-white/10'
               }`}
-              title="Ẩn/hiện bảng nhiệm vụ 5 khu vực"
+              title="Bài học 5 khu"
             >
               <Flag
                 className={`w-3.5 h-3.5 ${
                   missionProgress.completed ? 'text-emerald-400' : 'text-amber-400'
                 }`}
               />
-              <span className="hidden lg:inline">Nhiệm vụ</span>
+              <span className="hidden lg:inline">Bài học</span>
             </button>
 
-            {/* Exploded View Button [P] */}
+            {/* Exploded View Button */}
             {onToggleExploded && (
               <button
                 onClick={onToggleExploded}
                 className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
                   isExploded
                     ? 'bg-emerald-500 text-slate-950 font-semibold'
-                    : 'text-slate-200 hover:bg-white/10'
+                    : 'text-slate-100 hover:bg-white/10'
                 }`}
-                title="Tách bộ phận & thuyết minh (P)"
+                title="Tách bộ phận"
               >
                 <Layers className={`w-3.5 h-3.5 ${isExploded ? 'text-slate-950' : 'text-cyan-400'}`} />
-                <span className="hidden md:inline">Tách [P]</span>
+                <span className="hidden md:inline">Tách</span>
               </button>
             )}
 
-            {/* Autonomous Code Editor Button [K] */}
+            {/* Autonomous Code Editor Button */}
             {onToggleCode && (
               <button
                 onClick={onToggleCode}
                 className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
-                  isCodeOpen
+                  isCodeOpen || isScriptRunning
                     ? 'bg-cyan-400 text-slate-950 font-semibold'
-                    : 'text-slate-200 hover:bg-white/10'
+                    : 'text-slate-100 hover:bg-white/10'
                 }`}
-                title="Nhập code điều khiển tự động (K)"
+                title="Code tự lái"
               >
-                <Code2 className={`w-3.5 h-3.5 ${isCodeOpen ? 'text-slate-950' : 'text-cyan-400'}`} />
-                <span className="hidden md:inline">Code [K]</span>
-                {isScriptRunning && !isCodeOpen && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                )}
+                <Code2 className={`w-3.5 h-3.5 ${isCodeOpen || isScriptRunning ? 'text-slate-950' : 'text-cyan-400'}`} />
+                <span className="hidden md:inline">Code</span>
               </button>
             )}
 
             {/* Real Robot Photos */}
             <button
               onClick={onOpenSpecs}
-              className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
-              title="Ảnh robot thực tế"
+              className="p-1.5 rounded-lg text-slate-200 hover:text-white hover:bg-white/10 transition-colors"
+              title="Phần cứng"
             >
               <Image className="w-4 h-4" />
             </button>
@@ -866,8 +882,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             {/* Search / Terminal */}
             <button
               onClick={onOpenTerminal}
-              className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
-              title="Tra cứu công nghệ AI"
+              className="p-1.5 rounded-lg text-slate-200 hover:text-white hover:bg-white/10 transition-colors"
+              title="Tra cứu"
             >
               <Search className="w-4 h-4" />
             </button>
@@ -876,8 +892,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             {onOpenSettings && (
               <button
                 onClick={onOpenSettings}
-                className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
-                title="Cài đặt (O)"
+                className="p-1.5 rounded-lg text-slate-200 hover:text-white hover:bg-white/10 transition-colors"
+                title="Cài đặt"
               >
                 <Sliders className="w-4 h-4" />
               </button>
@@ -886,8 +902,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             {/* Mute */}
             <button
               onClick={onToggleMute}
-              className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
-              title={isMuted ? 'Bật âm thanh (M)' : 'Tắt âm thanh (M)'}
+              className="p-1.5 rounded-lg text-slate-200 hover:text-white hover:bg-white/10 transition-colors"
+              title={isMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
             >
               {isMuted ? (
                 <VolumeX className="w-4 h-4 text-rose-400" />
@@ -896,53 +912,119 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               )}
             </button>
 
-            {/* Hide/Show Minimal HUD */}
+            {/* Hide/Show Entire HUD */}
             <button
-              onClick={() => setMinimalHidden((prev) => !prev)}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
-              title="Ẩn/hiện radar (H)"
+              onClick={() => setMinimalHidden(true)}
+              className="p-1.5 rounded-lg text-slate-200 hover:text-white hover:bg-white/10 transition-colors"
+              title="Ẩn giao diện (H)"
             >
-              {minimalHidden ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              <Eye className="w-4 h-4" />
             </button>
           </div>
 
           {autopilotMode !== 'off' && (
-            <div className="flex items-center gap-2 px-3 py-1 rounded-lg bg-slate-950/85 border border-emerald-400/30 text-[11px] text-emerald-300">
-              <span>Đang tự lái: {AUTOPILOT_SHORT_LABELS[autopilotMode]}</span>
+            <div className="flex items-center gap-2 px-3 py-1 rounded-lg bg-slate-950/35 backdrop-blur-md border border-emerald-400/30 text-[11px] text-emerald-200">
+              <span>{AUTOPILOT_SHORT_LABELS[autopilotMode]}</span>
               {autopilotSpeedPhase && (
                 <>
-                  <span className="text-slate-500">·</span>
+                  <span className="text-slate-400">·</span>
                   <span className="text-cyan-300 font-medium">{autopilotSpeedPhase}</span>
                 </>
               )}
-              <span className="text-slate-500">·</span>
+              <span className="text-slate-400">·</span>
               <button
                 onClick={() => onSelectAutopilotMode?.('off')}
-                className="text-slate-200 hover:text-white underline"
+                className="text-white hover:underline"
               >
-                Dừng [T]
+                Dừng
               </button>
             </div>
           )}
           {autopilotNotice && autopilotMode !== 'off' && (
-            <div className="px-3 py-1 rounded-lg bg-slate-950/90 border border-amber-400/40 text-[11px] text-amber-300">
+            <div className="px-3 py-1 rounded-lg bg-slate-950/40 backdrop-blur-md border border-amber-400/40 text-[11px] text-amber-200">
               {autopilotNotice}
             </div>
           )}
-          {cameraMode === 'inspect' && (
-            <div className="px-3 py-1 rounded-lg bg-slate-950/70 backdrop-blur-md border border-white/10 text-[11px] text-slate-300">
-              Kéo chuột xoay 360° · Lăn chuột phóng to
-            </div>
-          )}
-          {cameraMode === 'top' && (
-            <div className="px-3 py-1 rounded-lg bg-slate-950/70 backdrop-blur-md border border-white/10 text-[11px] text-slate-300">
-              Góc từ trên xuống ({topDownHeight}m) · Lăn chuột chỉnh độ cao
-            </div>
-          )}
+
+          {/* Compact Transparent 4-Station AprilTag Control & Recognition Pill */}
+          {aprilTagTelemetry &&
+            (autopilotMode === 'apriltag' ||
+              aprilTagTelemetry.draggingTagId !== null ||
+              aprilTagTelemetry.detectedTagId !== null) && (
+              <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-950/35 backdrop-blur-md border border-white/15 text-[11px]">
+                <div className="flex items-center gap-1">
+                  {aprilTagTelemetry.stations.map((st) => {
+                    const isTarget =
+                      autopilotMode === 'apriltag' && aprilTagTelemetry.targetTagId === st.id;
+                    const isDetected = aprilTagTelemetry.detectedTagId === st.id;
+                    return (
+                      <button
+                        key={st.id}
+                        onClick={() => onSelectAprilTagTarget?.(st.id)}
+                        className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[10px] transition-colors ${
+                          isTarget
+                            ? 'bg-cyan-400/25 border-cyan-400/60 text-white font-semibold'
+                            : isDetected
+                            ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                            : st.visited
+                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                            : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10 hover:text-white'
+                        }`}
+                        title={`Đi tới ${st.label}`}
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: st.accentHex }}
+                        />
+                        <span>#{st.id}</span>
+                        {st.visited && <Check className="w-2.5 h-2.5 text-emerald-400" />}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <span className="text-slate-200 tabular-nums whitespace-nowrap">
+                  {aprilTagTelemetry.draggingTagId !== null
+                    ? `Đang kéo #${aprilTagTelemetry.draggingTagId}`
+                    : aprilTagTelemetry.phase === 'rerouting'
+                    ? 'Tự tìm đường mới'
+                    : aprilTagTelemetry.phase === 'scanning'
+                    ? `Đang quét #${aprilTagTelemetry.targetTagId}`
+                    : aprilTagTelemetry.detectedTagId !== null
+                    ? `Thấy #${aprilTagTelemetry.detectedTagId}${
+                        aprilTagTelemetry.detectedDistance !== null
+                          ? ` · ${aprilTagTelemetry.detectedDistance.toFixed(1)}m`
+                          : ''
+                      }`
+                    : `Tìm #${aprilTagTelemetry.targetTagId}`}
+                </span>
+
+                {onRunAprilTagPython && (
+                  <button
+                    onClick={onRunAprilTagPython}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-500/85 hover:bg-emerald-400 text-slate-950 font-semibold text-[10px] transition-colors"
+                    title="Chạy trực tiếp apriltag_jetbot.py"
+                  >
+                    <Play className="w-2.5 h-2.5 fill-current" />
+                    <span>.py</span>
+                  </button>
+                )}
+
+                {onResetAprilTagStations && (
+                  <button
+                    onClick={onResetAprilTagStations}
+                    className="p-1 rounded-md text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
+                    title="Đặt lại 4 trạm AprilTag"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            )}
 
           {/* 5-Stage Autonomous Mission Course Card */}
           {missionPanelOpen && (
-            <div className="w-[262px] rounded-xl bg-slate-950/88 border border-white/15 shadow-2xl p-3 space-y-2.5">
+            <div className="w-[252px] rounded-xl bg-slate-950/40 backdrop-blur-xl border border-white/15 shadow-2xl p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
                 <div className="flex items-center gap-1.5">
                   <Flag
@@ -1035,73 +1117,52 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </div>
       </div>
 
-      {/* Center Proximity Prompt (Clean & Uncluttered) */}
+      {/* Center Proximity Prompt */}
       {nearSector && (
         <div className="self-center my-auto pointer-events-auto flex flex-col items-center animate-fade-in">
-          <div className="px-6 py-4 rounded-2xl bg-slate-950/80 backdrop-blur-xl border border-white/15 text-center shadow-2xl flex flex-col items-center gap-2.5 max-w-sm">
-            <div className="text-xs font-medium text-cyan-400">Trụ công nghệ gần đây</div>
-            <div className="text-lg font-display font-bold text-white">{nearSector.title}</div>
+          <div className="px-5 py-3.5 rounded-2xl bg-slate-950/40 backdrop-blur-xl border border-white/15 text-center shadow-2xl flex flex-col items-center gap-2 max-w-sm">
+            <div className="text-base font-display font-bold text-white">{nearSector.title}</div>
             <button
               onClick={onTriggerScan}
-              className="flex items-center gap-2 px-5 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition-all active:scale-95"
+              className="flex items-center gap-2 px-4 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition-all active:scale-95"
             >
               <Search className="w-3.5 h-3.5" />
-              <span>Quét dữ liệu [E]</span>
+              <span>Quét dữ liệu</span>
             </button>
           </div>
         </div>
       )}
 
-      {/* Bottom Row: Minimal Radar Corner & Subtle Hint */}
+      {/* Bottom Row: Minimal Transparent Radar Corner */}
       <div className="flex items-end justify-between w-full">
-        {!minimalHidden ? (
-          <div className="pointer-events-auto flex items-center gap-3 bg-slate-950/60 backdrop-blur-md border border-white/10 rounded-xl p-2 pr-3.5">
-            <div className="relative w-12 h-12 bg-slate-900/90 border border-white/10 rounded-full flex items-center justify-center overflow-hidden">
-              <div className="absolute inset-2 border border-white/5 rounded-full" />
-              <div className="w-1.5 h-1.5 bg-cyan-400 rounded-full" />
-              {sectors.map((s) => {
-                const relX = (s.worldPos[0] - stats.position.x) / 100;
-                const relZ = (s.worldPos[2] - stats.position.z) / 100;
-                const clampX = Math.max(-0.85, Math.min(0.85, relX));
-                const clampZ = Math.max(-0.85, Math.min(0.85, relZ));
-                return (
-                  <div
-                    key={s.id}
-                    className="absolute w-1.5 h-1.5 rounded-full"
-                    style={{
-                      backgroundColor: s.hexColor,
-                      transform: `translate(${clampX * 20}px, ${clampZ * 20}px)`,
-                    }}
-                    title={s.title}
-                  />
-                );
-              })}
-            </div>
-            <div className="text-[11px] text-slate-400 space-y-0.5 tabular-nums">
-              <div className="text-slate-200 font-medium">Hướng {stats.heading}°</div>
-              <div>
-                {stats.position.x}, {stats.position.z}
-              </div>
+        <div className="pointer-events-auto flex items-center gap-3 bg-slate-950/25 backdrop-blur-md border border-white/12 rounded-xl p-2 pr-3.5">
+          <div className="relative w-12 h-12 bg-slate-950/35 border border-white/12 rounded-full flex items-center justify-center overflow-hidden">
+            <div className="absolute inset-2 border border-white/10 rounded-full" />
+            <div className="w-1.5 h-1.5 bg-cyan-400 rounded-full" />
+            {sectors.map((s) => {
+              const relX = (s.worldPos[0] - stats.position.x) / 100;
+              const relZ = (s.worldPos[2] - stats.position.z) / 100;
+              const clampX = Math.max(-0.85, Math.min(0.85, relX));
+              const clampZ = Math.max(-0.85, Math.min(0.85, relZ));
+              return (
+                <div
+                  key={s.id}
+                  className="absolute w-1.5 h-1.5 rounded-full"
+                  style={{
+                    backgroundColor: s.hexColor,
+                    transform: `translate(${clampX * 20}px, ${clampZ * 20}px)`,
+                  }}
+                  title={s.title}
+                />
+              );
+            })}
+          </div>
+          <div className="text-[11px] text-slate-300 space-y-0.5 tabular-nums">
+            <div className="text-white font-medium">{stats.heading}°</div>
+            <div>
+              {stats.position.x}, {stats.position.z}
             </div>
           </div>
-        ) : (
-          <div />
-        )}
-
-        <div className="hidden sm:flex items-center gap-2.5 text-[11px] text-slate-400/80">
-          <span>WASD Di chuyển</span>
-          <span>·</span>
-          <span>L Vòng dò 360°</span>
-          <span>·</span>
-          <span>X Thả hạt KN</span>
-          <span>·</span>
-          <span>P Tách bộ phận</span>
-          <span>·</span>
-          <span>K Code tự lái</span>
-          <span>·</span>
-          <span>C Góc nhìn</span>
-          <span>·</span>
-          <span>H Ẩn radar</span>
         </div>
       </div>
     </div>
